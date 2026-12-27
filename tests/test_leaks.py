@@ -606,6 +606,11 @@ def test_a_worktree_knows_the_boards_of_its_main_checkout(mixed):
     ('The _blue-lantern_ is late', 'blue-lantern'), ('See __Vault__', 'vault'), ('The _acme/payroll_ is late', 'acme/payroll'),
     ('Take ghcr.io/acme/payroll:3', 'acme/payroll'), ('It failed: https://ci.example.com/pipelines/github/acme/payroll/12', 'acme/payroll'),
     ('https://media.githubusercontent.com/media/kim/plans/main/a.png', 'kim/plans'), ('git@ssh.github.com:kim/plans.git', 'kim/plans'),
+    ('https://maven.pkg.github.com/kim/plans', 'kim/plans'), ('docker.pkg.github.com/kim/plans/app:1', 'kim/plans'),
+    ('https://raw.github.com/kim/plans/main/a.png', 'kim/plans'), ('https://redirect.github.com/kim/plans/issues/3', 'kim/plans'),
+    ('https://uploads.github.com/repos/kim/plans/releases/3', 'kim/plans'), ('https://git.example.com/acme/payroll', 'acme/payroll'),
+    ('File "/usr/lib/python3.12/site-packages/acme/http/request.py", line 3', ''), ('https://pypi.org/project/acme/5.1/', ''),
+    ('https://github.com/acme/shop/blob/v1.2.0/src/acme/door.py', ''),
     ('Run npm i @acme/icons', ''), ('It is in src/acme/icons', ''), ('https://github.com/orgs/acme/projects/3', ''), ('Read https://cli.github.com/manual/gh_pr', ''),
     ('https://github.com/advisories/GHSA-abcd', ''), ('The lantern is blue', '')])
 def test_a_name_is_found_in_the_usual_ways_to_write_it_and_only_there(mixed, monkeypatch, text, found):
@@ -724,11 +729,46 @@ def test_nothing_goes_to_a_wider_private_board_unasked(private):
     assert 'lab.git' in private.run(private.attic, 'tell', 'lab', 'We sell the attic')  # no more can read that than another one
 
 
+def test_an_agent_says_which_private_board_should_know_something_new_about_its_project(private):
+    assert 'There are several boards' in private.run(private.attic, 'project', '--wake', 'Ring the bell twice', code=1)
+    private.run(private.attic, '--board', 'mill', 'project', '--wake', 'Ring the bell twice')
+    assert 'Ring the bell' in on(private, 'mill.git') and 'Ring the bell' not in on(private, 'lab.git')
+
+
+def test_nothing_goes_unasked_to_a_board_whose_host_does_not_say_who_can_read_it(both):
+    """Perhaps everybody can."""
+    both.run(both.world.project('hall'), 'init', '--shared')
+    late = both.world.project('late', folder='attic/late')
+    both.env['PUBLIC'] += ' late'
+    both.run(late, '--board', str(both.world.shared / 'hall.git'), 'inbox')
+    both.run(both.web, '--board', str(both.world.shared / 'hall.git'), 'inbox')
+    said = both.run(both.web, 'tell', 'late', 'We have new brushes', code=1)
+    assert 'more may be able to read the board at' in said and 'hall.git' in said
+
+
+@pytest.mark.parametrize('usual', [None, 'desk'])
+def test_work_that_two_boards_have_does_not_go_to_the_wider_one_unasked(both, usual):
+    """A goal or a note can say more than the title."""
+    if usual:
+        both.env['COORDINATOR_BOARD'] = str(both.world.shared / 'desk.git')
+    both.run(both.web, '--board', 'desk', 'claim', 'Paint the door')
+    both.run(both.shop, '--board', 'notes', 'wait', 'Paint the door')
+    both.run(both.web, 'done', 'Paint the door', '--note', 'It is dry')
+    for command in (('done', 'Paint the door', '--note', 'The big customer paid'), (
+            'claim', 'Paint the door', '--again', '--goal', 'The big customer likes it')):
+        said = both.run(both.web, *command, code=1)
+        assert 'Several boards have this work, and more can read the board at' in said and 'notes.git' in said
+    assert 'big customer' not in on(both, 'notes.git')
+    both.run(both.web, '--board', 'notes', 'claim', 'Paint the door')
+    both.run(both.web, 'done', 'Paint the door', '--note', 'It is still dry')  # it holds this one
+
+
 def test_a_project_says_something_new_about_itself_on_one_board(both):
     """How it is woken can be something that not everybody should know."""
     before = on(both, 'notes.git')
     said = both.run(both.web, 'project', '--wake', 'Ring the bell twice')
     assert 'desk.git' in said and 'Ring the bell' in on(both, 'desk.git') and on(both, 'notes.git') == before
+    assert 'Your other boards say what they said before' in said
 
 
 def test_nothing_is_copied_from_a_private_board_to_a_public_one(both):
@@ -756,14 +796,27 @@ def test_an_answer_does_not_make_a_question_the_words_of_others(both):
     ident = both.run(both.shop, '--board', 'desk', 'ask', 'all', asked).partition('[')[2].partition(']')[0]
     both.run(both.shop, '--board', 'desk', 'add', planned, '--goal', 'It is so')
     both.run(both.shop, '--board', 'desk', 'wait', planned)
-    both.run(both.shop, '--board', 'notes', 'tell', 'all', asked)
-    both.run(both.shop, '--board', 'notes', 'claim', planned)
     both.run(both.web, '--board', 'desk', 'reply', ident)
     both.run(both.web, '--board', 'desk', 'claim', planned)
     both.run(both.web, '--board', 'desk', 'done', planned, '--note', 'It is')
-    assert 'no breach' in both.run(both.shop, '--board', 'notes', tool='guard_rails')
     both.run(both.shop, '--board', 'notes', 'tell', 'web', asked)
     both.run(both.shop, '--board', 'notes', 'tell', 'web', planned)
+    assert 'no breach' in both.run(both.shop, '--board', 'notes', tool='guard_rails')
+
+
+def test_what_a_project_says_first_in_public_can_be_its_note_in_private(both):
+    both.run(both.shop, '--board', 'desk', 'claim', 'Mend the kettle', '--goal', 'It holds water')
+    both.run(both.shop, '--board', 'notes', 'tell', 'all', PLAN[:150])
+    both.run(both.shop, '--board', 'desk', 'done', 'Mend the kettle', '--note', PLAN[:150])
+    assert 'no breach' in both.run(both.web, '--board', 'notes', tool='guard_rails')
+
+
+def test_what_a_project_notes_first_in_private_is_not_for_everybody(both):
+    both.run(both.shop, '--board', 'desk', 'add', 'Mend the kettle', '--goal', PLAN[:150])
+    both.world.env['GIT_COMMITTER_DATE'] = c.stamp(c.now() + datetime.timedelta(minutes=2))
+    both.world.by_hand('shop/ann', lambda f: message(f, 'shop/ann', 'web', 'News', PLAN[:150]))
+    del both.world.env['GIT_COMMITTER_DATE']
+    assert 'no-leaks' in both.run(both.shop, '--board', 'notes', tool='guard_rails', code=3)
 
 
 def test_only_the_same_project_may_repeat_its_words_not_one_of_that_name():

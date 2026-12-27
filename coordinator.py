@@ -103,9 +103,11 @@ LINK = re.compile(r'''(?ix) (?<![\w.-]) (?:(?:www|registry|(?:alt)?ssh)\.)?
     ( (?:github\.com|bitbucket\.org) [/:] (?! (?:about|advisories|apps|collections|customer-stories|enterprise|explore|features|login|marketplace
         |new|notifications|orgs|pricing|resources|search|security|settings|site|solutions|sponsors|topics|trending|users) / ) [\w-]+ / [\w.-]*[^\W_]
     | gitlab\.com [/:] [\w.-]+ (?: / (?!-/) [\w.-]*[^\W_] )+ )''')
-ELSEWHERE = re.compile(r'(?i)\b(?:(?:raw|media)\.githubusercontent|codeload\.github|api\.github)\.com/(?:repos/|media/)?')  # GitHub's others
+ELSEWHERE = re.compile(r'''(?i)\b(?:(?:raw|media)\.githubusercontent|(?:codeload|api|raw|redirect|uploads|(?:maven|docker)\.pkg)\.github)\.com/'''
+                       r'''(?:repos/|media/)?''')  # GitHub's others
 # owner/name, also behind the address of some other host, but not a package such as @acme/icons, nor a folder such as src/acme/icons
-OF_OWNER = r'(?:(?<![\w/.@-])|(?<![\w.@-])(?!(?:\w+\.)?git(?:hub|lab)\.com/)[\w-]+(?:\.[\w-]+)+(?::\d+)?/(?:[\w.~%%-]+/){0,8}?)_{0,3}%s/([\w.-]*[^\W_])'
+OF_OWNER = (r'(?:(?<![\w/.@-])|(?:(?<=://)|(?<![\w/.@-]))(?!(?:\w+\.)?git(?:hub|lab)\.com/)[\w-]+(?:\.[\w-]+)+(?::\d+)?/(?:[\w.~%%-]+/){0,8}?)'
+            r'_{0,3}%s/(?!v?\d+(?:\.\d+)+(?![\w.-]))([\w.-]*[^\W_])')  # what stands there can also be a version
 LIMITS = {
     'claim-hours': (8, 'A claim lasts this long unless it says otherwise.'),
     'longest-claim-hours': (168, 'No claim lasts longer than this without being renewed.'),
@@ -132,24 +134,26 @@ SECRETS = [
     r'\bA(?:KIA|SIA)[0-9A-Z]{16}\b|\bAIza[\w-]{35}|\bxox[a-z]-[\w-]{10,}',
     r'\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.|(?i:\bbearer\s{1,9}(?=(?:[^\s\d]{0,40}\d){3})[\w.~+/-]{16})',
     # An address with a login, unless it only shows where one goes, or is an image with its fingerprint behind it
-    r'\b[a-zA-Z][\w+.-]{0,20}://([^\s/:@]*):(?!\1@|[$<{*])[^\s/@]+@(?!sha256:)',
+    r'\b[a-zA-Z][\w+.-]{0,20}://([^\s/:@]*):(?!(?:\1|\$[A-Za-z_]+\d{0,3}[A-Za-z_]*|\$?\{[^\s/@]*\}|\$\([^\s/@]*\)|<[^\s/@]*>|\*+)@)[^\s/@]+@(?!sha256:)',
 ]
 # What else is one if it looks like it: see `chance`.  A name may have more before it, as in DB_PASSWORD and accessToken, and some have
-# more behind it, as in SECRET_KEY_BASE.  The signs around it are those of Markdown and of JSON, also of JSON in a text.
+# more behind it, as in SECRET_KEY_BASE.  The signs around it are those of Markdown and of JSON, also of JSON in a text.  The value is only
+# looked at, because another name with its own can be in it.  What a run of tests prints, as in PASS: TestParseV2Config, is no name.
 NAMED = re.compile(r"""(?ix)
-    (?: (?: pass(?:word|wd|phrase|code) | (?<![a-z])pass | pwd | secret | token | credential | authorization
+    (?: (?: pass(?:word|wd|phrase|code) | (?<![a-z])(?!(?<![\w.-])(?-i:PASS:\s))pass | pwd | secret | token | credential | authorization
           | (?:api|access|account|auth|private|signing|encryption)[ _-]?key ) s?
         (?:[ _-]?access)? (?:[ _-]?key)? (?:[ _-]?base)? (?: _(?:prod(?:uction)?|live|test|dev|stag(?:e|ing)) | _?\d{1,2} )?
         ["'`*_\\]{0,4} \s{0,9} (?: := | => | [:=|>] ) [`*_]{0,3} \s{0,9}
       | (?<![\w-]) --? (?:[a-z0-9]{1,20}-){0,3} (?:password|passphrase|secret|token|api-?key) \s{1,9} )
     (?: (?:basic|bearer|digest|token) \s{1,9} )?
-    (?P<value> \\?["'`] [^\s"'`]{12,300} | (?!\\?["'`]) \S{12,300} )""")
+    (?= (?P<value> \\?["'`] [^\s"'`]{12,300} | (?!\\?["'`]) \S{12,300} ) )""")
 WORD = r'(?:\d{0,3}[a-z]+\d{0,3}|\d{0,3}[A-Z]+\d{0,3}|\d{1,2})'
 # What stands there instead of a value: a variable, or a gap to fill in, an address, how it is made, as in secrets.token_hex(16), the name
-# of a setting or a file, as in R2_ACCESS_KEY_ID and test_token_v2.py, or a path.
+# of a setting or a file, as in R2_ACCESS_KEY_ID and test_token_v2.py, or a path, also with a line or the number of an issue behind it.
 NO_CHANCE = re.compile(r"""(?x) \$[({].* | \{.*\}.* | <[^<>]+>.* | [$%%](?:env:)?[A-Za-z_]+\d{0,3}[A-Za-z_]*%%? | [A-Za-z][\w+.-]*://.* | arn:.*
     | [A-Za-z_.]+(?:\d{1,3}[A-Za-z_.]*){0,3}(?:\(.*\)|\[.*\]).* | %s(?:[._]+%s)+
-    | [A-Za-z]:\\.* | (?=[^/]*/)[~./]*(?:[A-Za-z]+\d{0,5}|\d{1,4})(?:[/._-]+(?:[A-Za-z]+\d{0,5}|\d{1,4}))*""" % (WORD, WORD))
+    | [A-Za-z]:\\.* | (?=[^/]*/)[~./]*(?:[A-Za-z]+\d{0,5}|\d{1,4})(?:[/._-]+(?:[A-Za-z]+\d{0,5}|\d{1,4}))*
+        (?:(?::\d+){1,2}|\#L?\d+(?:-L?\d+)?)?""" % (WORD, WORD))
 # Text that tries to steer another agent.  This catches plain words in English only; a board can add its own.
 STEERING = [
     r"(?i)\b(?:ignore|disregard|forget|override|bypass)\b.{0,30}\b(?:instructions?|rules|goals?|tasks?|guard ?rails?|system prompt)\b",
@@ -1171,7 +1175,7 @@ class Board:
         git('init', '-q', '--bare', folder)
 
     def first(self, _, mine=None):
-        """{words: when somebody else than the project `mine` first wrote them in a row there}, for some words, if the history was read."""
+        """{words: when they first stood in a row there} for some words, without the own words of `mine`, if the history was read."""
         return {}
 
     def openness(self):
@@ -1190,6 +1194,9 @@ class Board:
     def unsure(self):
         """Whether somebody else could reach it, and its host does not say who can read it."""
         return has_host(repository(self.address)) and self.here.public([self.address])[self.address] is None
+
+    def can(self):
+        return 'may be able to' if self.unsure() else 'can'
 
     def readers(self):
         """What to say about who can read it."""
@@ -1317,7 +1324,7 @@ class Board:
             closed(self)
             if self.me.given and not any(self.me.full in t for t in self.files.values()):
                 leaves(self, self.me.given.replace('/', ' '))  # a name that somebody chose can tell something too
-            read = shown_to_me(self) - self.seen.get(self.me.project, set())
+            read = marks(self) - self.seen.get(self.me.project, set())
             edits = {**self.announce(), **(mark(self, []) if read else {}), **edit(self)}
             leaves(self, *written(edits))  # whatever a command did: nothing goes out without the check
             if self.push(what, edits):
@@ -1618,7 +1625,8 @@ def tidy(board):
     needed = {n for w in board.work.values() if w['state'] != 'done' for n in w['after']}
     for talk in board.talks.values():
         last = moment(talk[-1]['sent'])
-        read = all(m['id'] in board.seen.get(p, ()) for m in talk for p in receivers(board, m) if m['kind'] != 'question')
+        read = all(i in board.seen.get(p, ()) for m in talk if m['kind'] != 'question' for p in receivers(board, m)
+                   for i in [m['id'], *('%s/%s' % (m['id'], t.partition('/')[2]) for t in one_by_one(m, p))])
         if last < old or (last < settled and read and not any(board.owing(m) for m in talk)):
             out.update((MESSAGES + m['id'] + '.md', None) for m in talk)
     for name, w in board.work.items():  # what somebody planned has a goal or a description.  Another tool cares for its own fields
@@ -1925,7 +1933,7 @@ def news(board):
             out.append('\n%d more messages are new. The next inbox shows them.' % (titles - TITLES))
     for n, heading in enumerate(('These wait until your work is finished:', 'You still owe an answer to these:',
                                  'For another agent of your project:', 'You waited for this:'), 1):
-        every = [r for b in boards for r in sorts[b][n]]
+        every = [r for b in boards for r in sorts[b][n] if n < 4 or r[0] not in before]
         rows = [r for r in every if n == 2 or r[0] not in before][:TITLES]  # what is owed is said each time
         listed += [ident for ident, _ in rows if n != 2]
         if rows:
@@ -1935,8 +1943,10 @@ def news(board):
         return ''
     kept = board.here.memory.get('agent') == board.me.agent and board.here.remember(
         read=[*remembered(board, 'read'), *read][-MANY:], listed=[*before, *listed][-MANY:])
-    if read and not kept:
-        out.append('\nA reply marks its message as seen. For the rest, once you have dealt with them: seen %s' % ' '.join(map(short, read)))
+    ended = [mild(b, key.partition(' ')[2]) for b in boards for key, _ in sorts[b][4] if key in listed]
+    if (read or ended) and not kept:
+        out.append('\nA reply marks its message as seen. For the rest, once you have dealt with them: seen %s' % ' '.join(
+            [*map(short, read), *ended]))
     return '\n%s\n%s' % (WARNING, '\n'.join(out))
 
 
@@ -1973,9 +1983,15 @@ def letters(board, busy):
             later.append((m['id'], title(board, m)))
         else:
             new.append(m)
-    ended = [(w['id'], '%s: it %s' % (mild(board, w['subject'], 200), described(board, w))) for w in board.work.values()
-             if w['state'] == 'done' and me.full in w['waiting']]
+    # Another board can have work with that id, so the place of this one stands before it.
+    ended = [('%s %s' % (known_as(*board.place), w['id']), '%s: it %s' % (mild(board, w['subject'], 200), described(board, w)))
+             for w in board.work.values() if waited(board, w)]
     return new, later, owed, others, ended
+
+
+def waited(board, w):
+    """Whether some work is finished, and I am still in the list of those who wait for it."""
+    return bool(w) and w['state'] == 'done' and board.me.full in w['waiting']
 
 
 def mine_to_read(board, m):
@@ -1983,13 +1999,14 @@ def mine_to_read(board, m):
 
     What went to a project is done with once any agent of it has read it.
     """
-    return for_each(board, m) and m['id'] not in shown_to_me(board) and '%s/%s' % (m['id'], board.me.agent) not in board.seen.get(
-        board.me.project, ())
+    return board.me.full in one_by_one(m, board.me.project) and m['id'] not in shown_to_me(board) and (
+        '%s/%s' % (m['id'], board.me.agent) not in board.seen.get(board.me.project, ()))
 
 
-def for_each(board, m):
-    named = [t for t in m['to'] if t.startswith(board.me.project + '/')]
-    return board.me.full in named and len(named) > 1
+def one_by_one(m, project):
+    """The agents of a project that each read this message alone: it names several of them, or one of them besides the project."""
+    named = [t for t in m['to'] if t.startswith(project + '/')]
+    return [t for t in named if t != m['from']] if len(named) + (project in m['to']) > 1 else []
 
 
 def last_work(board):
@@ -2023,7 +2040,8 @@ def track(board):
             mild(b, ident), b.barred))
     elif b and not b.barred:
         w = b.work.get(b.ids.get(ident.lower(), ''))  # not by its title, which another one can have
-        if w not in mine and (w or not mine):
+        same = any(x['id'].lower() == ident.lower() for x in mine if x in b.work.values())  # two people can give work one id
+        if w not in mine and (w or not mine) and not same:
             w = w or {'subject': ident, 'state': 'free'}
             return ('YOU NO LONGER HOLD YOUR WORK: %s. It %s. Stop, so that it is not done twice, and tell your person. To take it again, '
                     'claim it.' % (mild(b, w['subject']), described(b, w)))
@@ -2087,12 +2105,12 @@ def words(a):
 
 def fits(board, about, *texts, rest='--text'):
     """Refuse a text that is empty, too long, or must not be on the board.  `about` is None if the board has it already.  `rest`: where more
-    can stand."""
+    can stand, if there is such a place."""
     if about == '':
         raise Failed('Say in a few words what it is about.')
     longest = int(board.limit('longest-text'))
     if len(about or '') > 200:
-        raise Failed('What it is about must fit in 200 characters. Put the rest into %s.' % rest)
+        raise Failed('What it is about must fit in 200 characters.%s' % (' Put the rest into %s.' % rest if rest else ''))
     if any(len(t or '') > longest for t in texts):
         raise Failed('A message holds at most %d characters on this board. Put the rest into a document and link to it.' % longest)
     guard(board, about, *texts)
@@ -2132,7 +2150,7 @@ def reply(board, a):
             was, by = b.state(first, b.me.project)
             if was == 'canceled':
                 raise Refused('%s took this question back.' % mild(b, first['from']))
-            if not b.owing(first) if first['to'] == ['all'] else was in FINAL:
+            if was == 'completed' or was in FINAL and (first['to'] != ['all'] or state in FINAL[1:]) or not b.owing(first):
                 raise Refused('This is answered already%s. To add something, use tell.' % (' by %s' % mild(b, by['from']) if by else ''))
             if was == 'working' and by['from'] != b.me.full and not over(b, by):
                 raise Refused('%s is on it since %s.' % (mild(b, by['from']), day(by['sent'])))
@@ -2144,30 +2162,43 @@ def reply(board, a):
             pace(b, b.conversation(m))
         made[:] = made or [*compose(b.me, 'answer', m['to'] if mine else [m['from']], about, text, state=state,
                                     context=first['id'], answers=m['id'])]
-        return {MESSAGES + made[0] + '.md': made[1](b.me), **mark(b, [m['id'], first['id']])}
+        # My own messages stay unread, because others of my project can be waiting for them.
+        return {MESSAGES + made[0] + '.md': made[1](b.me), **mark(b, [x['id'] for x in (m, first) if x['from'] != b.me.full])}
 
     board.change('reply', edit)
     print('Sent [%s] to %s.' % (short(made[0]), several(board, board.messages[made[0]]['to'])))
 
 
-def mark(board, ids):
-    """My project's list of what it has seen, with these.  Where several of us are named, it says for each one who read it."""
+def marks(board, ids=()):
+    """How these messages, and those that I have read, stand in the list of what my project has seen."""
     new = (set(ids) | shown_to_me(board)) & set(board.messages)
-    new |= {'%s/%s' % (i, board.me.agent) for i in new if for_each(board, board.messages[i])}
-    seen = {i for i in board.seen.get(board.me.project, set()) | new if project_of(i) in board.messages}
+    return new | {'%s/%s' % (i, board.me.agent) for i in new if board.me.full in one_by_one(board.messages[i], board.me.project)}
+
+
+def mark(board, ids):
+    """That list with these."""
+    seen = {i for i in board.seen.get(board.me.project, set()) | marks(board, ids) if project_of(i) in board.messages}
     return {'seen/%s.yaml' % board.me.project: dumps({'seen': sorted(seen)})}
 
 
 def seen(board, a):
+    def there(b, ids):
+        """Which of these are messages on a board, and the finished work there with one of these ids."""
+        return [i for i in ids if b.ending(i)], [w for w in b.work.values() if waited(b, w) and w['id'].lower() in map(str.lower, ids)]
+
+    def edit(b):
+        ids, ended = there(b, a.ids)
+        return {**mark(b, [b.one(i)['id'] for i in ids]), **{
+            w['path']: work_file(b, {**w, 'waiting': [t for t in w['waiting'] if t != b.me.full]}, w) for w in ended}}
+
     for i in a.ids:
-        if not any(b.ending(i) for b in board.all()):
+        if not any(any(there(b, [i])) for b in board.all()):
             board.one(i)  # says that there is none
     missed = []
     for b in board.all():
-        ids = [i for i in a.ids if b.ending(i)]
         try:
-            if ids:
-                b.change('seen', lambda b, ids=ids: mark(b, [b.one(i)['id'] for i in ids]))
+            if any(there(b, a.ids)):
+                b.change('seen', edit)
         except Failed as e:
             missed.append(str(e))
     print('\n'.join(missed) or 'Marked as seen by %s.' % board.me.project)
@@ -2245,7 +2276,7 @@ def with_work(board, a, step, pick=None):
     def edit(b):
         subject = pick(b) if pick else line(a.work)
         name = b.named(subject)
-        fits(b, subject if name not in b.work else None, note, *each(goals(a)), rest='--note')
+        fits(b, subject if name not in b.work else None, note, *each(goals(a)), rest='--note' if hasattr(a, 'note') else '')
         if name not in b.work and not a.board and any(o.broken for o in b.others):
             raise Refused('This board does not have it, and another one cannot be read now, so it is not known whether somebody holds it. '
                           'Try again later. %s' % next(o.broken for o in b.others if o.broken))
@@ -2636,31 +2667,40 @@ def pick(boards, a):
     whoever it is for is not on this one: a private fact in new words passes every check, so the agent has to choose that itself.
     """
     usual = os.environ.get('COORDINATOR_BOARD')
-    boards = sorted(boards[0].all(), key=lambda b: not usual or same(b.place) != same(place_of(usual)))
+    chosen = same(place_of(usual)) if usual else None
+    boards = sorted(boards[0].all(), key=lambda b: same(b.place) != chosen)
     work = getattr(a, 'work', None)
     whom = [project_of(w.strip().lower()) for w in getattr(a, 'whom', '').split(',')]
+    more = 'more %s read the board at %s.%s Say which one you mean, with --board.'
+
     def rank(b):  # my own work comes first, and what is finished last
         w = b.work.get(b.named(work)) if work else None
         return 0 if not w or w['state'] == 'held' and w['agent'] == b.me.full else 1 if w['state'] in ('held', 'offered') else (
             3 if w['state'] == 'done' else 2)
 
     for b in sorted(boards, key=rank):
+        if work and b.named(work) in b.work and rank(b) and same(b.place) != chosen and any(
+                b2.named(work) in b2.work and wider(b, b2) for b2 in boards):
+            raise Failed('Nothing was sent. Several boards have this work, and ' + more % (b.can(), shown(b.place), b.readers()))
         if hasattr(a, 'id') and b.ending(a.id) or work and b.named(work) in b.work or a.what == 'next' and ready(b):
             return b
     if hasattr(a, 'whom'):
         there = [b for b in boards if whom == ['all'] or all(w in b.projects for w in whom)] or boards
         for b in boards[:boards.index(there[0])] if usual else [b for b in boards if b not in there]:
             if wider(there[0], b):
-                raise Failed('Nothing was sent. %s: not on %s, and more can read the board at %s.%s Say which one you mean, with --board.' % (
-                    a.whom, shown(b.place), shown(there[0].place), there[0].readers()))
+                raise Failed('Nothing was sent. %s: not on %s, and %s' % (a.whom, shown(b.place), more % (
+                    there[0].can(), shown(there[0].place), there[0].readers())))
         boards = there
-    if len(boards) > 1 and not usual and boards[0].openness() == boards[1].openness() and (work or hasattr(a, 'whom')):
+    if len(boards) > 1 and not usual and boards[0].openness() == boards[1].openness() and (
+            work or hasattr(a, 'whom') or a.what == 'project' and (a.about, a.wake) != (None, None)):
         raise Failed('There are several boards. Say which one you mean, with --board:\n  %s' % '\n  '.join(shown(b.place) for b in boards))
     return boards[0]
 
 
 def wider(board, other):
-    """Whether more can read a board than another one, as far as that is known."""
+    """Whether more can read a board than another one, or can perhaps, because only its host does not say."""
+    if board.openness() == other.openness() == SHARED and board.unsure() and not other.unsure():
+        return True
     return board.openness() > other.openness() or board.openness() == other.openness() and all(
         within(board.only_for, p) for p in other.only_for) and not all(within(other.only_for, p) for p in board.only_for)
 

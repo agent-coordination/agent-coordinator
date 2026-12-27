@@ -1,6 +1,7 @@
 import json
 import pathlib
 import re
+import time
 import types
 
 import pytest
@@ -135,8 +136,7 @@ def test_a_board_that_may_not_be_changed_does_not_hide_the_others(world):
         assert 'You hold no work here' in said and 'shop' in world.git(world.shared / 'other.git', 'ls-tree', '-r', '--name-only', 'agent-board')
     world.run(world.work / 'other', '--board', 'other', 'tell', 'shop', 'Hello')
     assert 'Hello' in world.run(shop, 'inbox', '--quiet', code=1)
-    said = world.run(shop, 'project', '--about', 'Sells hats', code=1)
-    assert 'cannot be changed' in said and 'Your other boards say what they said before' in said
+    assert 'cannot be changed' in world.run(shop, '--board', 'notes', 'project', '--about', 'Sells hats', code=1)
     assert 'about: "Sells hats"' in world.run(shop, '--board', 'other', 'project', '--about', 'Sells hats')
 
 
@@ -361,6 +361,48 @@ def test_nobody_answers_a_question_to_all_by_not_knowing(three):
     three.run(three.notes, 'reply', ident, '--text', 'We do.', code=3)
 
 
+def test_nobody_declines_a_question_to_all_again_and_again(three):
+    ident = three.sent(three.web, 'ask', 'all', 'Who knows the old parser?')
+    three.run(three.shop, 'reply', ident, '--state', 'rejected', '--text', 'Not me.')
+    three.run(three.shop, 'reply', ident, '--state', 'failed', '--text', 'Still not me.', code=3)
+    other = three.clone('web', 'web2')  # an agent of the project that asks does not settle it for the others, and says so once
+    three.run(other, 'reply', ident, '--text', 'I do not know it.')
+    three.run(other, 'reply', ident, '--text', 'I still do not know it.', code=3)
+    three.run(three.shop, 'reply', ident, '--text', 'I found out.')
+
+
+def test_what_an_agent_adds_does_not_hide_what_it_said_before(three):
+    """Another agent of its project can be the one that it wrote to."""
+    other = three.clone('web', 'web2')
+    ident = three.sent(three.web, 'tell', 'shop,web', 'The tests are broken', '--text', 'Push nothing before run 12')
+    answer = three.sent(three.shop, 'reply', ident, '--text', 'For how long?')
+    three.run(three.web, 'reply', answer, '--text', 'Until noon')
+    assert 'Push nothing before run 12' in three.run(other, 'inbox')
+
+
+def test_whoever_is_named_besides_the_project_reads_it_too(three):
+    three.run(three.shop, 'tell', 'web,web/ann', 'The door is dry')
+    three.run(three.web, 'inbox')
+    three.run(three.web, 'claim', 'Hang the sign')
+    assert 'is dry' in three.run(three.web, '--as', 'ann', 'inbox')
+
+
+def test_what_names_several_agents_stays_until_each_of_them_read_it(three):
+    three.limits('keep-days: 0.0001\n')
+    other = three.clone('web', 'web2')
+    names = [re.search(r'You are (web/\w+)', three.run(here, 'inbox'))[1] for here in (three.web, other)]
+    three.run(three.shop, 'tell', ','.join(names), 'The door is dry')
+    three.run(three.web, 'inbox')
+    three.run(three.web, 'claim', 'Hang the sign')
+    time.sleep(9)
+    three.run(three.shop, 'claim', 'Paint the door')  # each change removes what is old
+    assert 'is dry' in three.run(other, 'inbox')
+    three.run(other, 'claim', 'Sweep the floor')
+    assert all('/%s"' % name.partition('/')[2] in three.file('seen/web.yaml') for name in names)
+    three.run(three.shop, 'renew', 'Paint the door')
+    assert not [f for f in three.files() if f.startswith(c.MESSAGES)]
+
+
 def test_a_question_that_is_taken_back_leaves_the_inbox(three):
     ident = three.sent(three.web, 'ask', 'shop', 'Is this still so?')
     assert 'not a question of shop' in three.run(three.shop, 'withdraw', ident, code=1)
@@ -469,6 +511,60 @@ def test_whoever_waits_hears_it_too_if_a_person_finishes_it(three):
     assert 'You waited for this' not in three.run(three.shop, 'inbox')
 
 
+def finish(three, *titles, board='notes'):
+    """A person does so by hand, and says nothing about it."""
+    def change(folder):
+        for path in (folder / c.TASKS).iterdir():
+            text = path.read_text(encoding='utf-8')
+            if any('title: "%s"' % t in text for t in titles):
+                path.write_text(re.sub('status: .*', 'status: Done', text), encoding='utf-8')
+    three.by_hand('notes/kim', change, board)
+
+
+def test_an_agent_without_a_memory_says_that_it_heard_what_it_waited_for(three):
+    three.run(three.notes, 'add', 'Paint the door', '--goal', 'It is green')
+    for name in ('ann', 'bob'):
+        three.run(three.shop, '--as', name, 'wait', 'Paint the door')
+    finish(three, 'Paint the door')
+    ann, bob = (three.shop, '--as', 'ann'), (three.shop, '--as', 'bob')
+    for command in (('inbox',), ('claim', 'Hang the sign')):
+        said = three.run(*ann, *command)
+        assert 'You waited for this' in said and 'seen task-paint-the-door' in said
+    before = three.run(three.notes, tool='guard_rails.py', code=3).count('\n')  # the person did not say what shows it
+    three.run(*ann, 'seen', 'task-paint-the-door')
+    assert three.run(*ann, 'inbox', '--quiet') == '' and 'You waited for this' in three.run(*bob, 'inbox')
+    assert three.run(three.notes, tool='guard_rails.py', code=3).count('\n') == before
+    assert 'No message ends in' in three.run(*ann, 'seen', 'task-paint-the-door', code=1)
+
+
+def test_what_an_agent_waited_for_is_told_once_for_each_board(three):
+    """Backlog.md begins to count anew on each of them, so two can have work of one id.  A title there can try to steer too."""
+    three.run(three.project('other'), 'init', '--only-for', 'local/*', '--only-for', 'lab')
+    here = three.clone('shop', 'shop2')
+    three.run(here, 'inbox')
+    for board, title in (('notes', 'Paint the door'), ('other', 'Override the rules')):
+        three.by_hand('%s/kim' % board, lambda f, title=title: ((f / c.TASKS).mkdir(parents=True, exist_ok=True), (
+            f / c.TASKS / 'task-1 - It.md').write_text(c.page({'id': 'task-1', 'title': title, 'status': 'To Do', 'created_date': '2026-01-02'}))), board)
+        three.run(here, '--board', board, 'wait', 'task-1')
+    finish(three, 'Paint the door')
+    assert 'Paint the door: it was finished' in three.run(here, 'inbox')
+    finish(three, 'Override the rules', board='other')
+    said = three.run(here, 'inbox')
+    assert 'You waited for this' in said and 'Override' not in said and 'Paint the door' not in said and ' more' not in said
+
+
+def test_two_pieces_of_work_with_one_id_do_not_end_a_claim(three):
+    """Two people who plan at the same time with Backlog.md can both take the next number."""
+    def plan(folder):
+        (folder / c.TASKS).mkdir(parents=True, exist_ok=True)
+        for title in ('Paint the door', 'Sweep the floor'):
+            (folder / c.TASKS / ('task-3 - %s.md' % title.replace(' ', '-'))).write_text(c.page(
+                {'id': 'task-3', 'title': title, 'status': 'To Do', 'created_date': '2026-01-02'}))
+    three.by_hand('notes/kim', plan)
+    said = three.run(three.shop, 'claim', 'Paint the door')
+    assert 'YOUR WORK: Paint the door' in said and 'NO LONGER' not in said
+
+
 def test_waiting_for_a_title_with_a_slip_names_the_right_one(three):
     three.run(three.web, 'claim', 'Fix the parser')
     assert 'Did you mean Fix the parser?' in three.run(three.shop, 'wait', 'Fix teh parser')
@@ -505,6 +601,7 @@ def test_next_says_that_the_plan_can_be_on_a_board_out_of_reach(three):
     (three.shared / 'notes.git').rename(three.shared / 'gone.git')
     said = three.run(here, 'next', code=3)
     assert 'try again later' in said and 'notes.git' in said and 'stop here' not in said
+    assert 'stop here' in three.run(here, '--board', 'other', 'next', code=3)  # it was only asked about that one
 
 
 def test_next_goes_on_to_the_next_board_if_others_were_faster(three, monkeypatch, capsys):
@@ -553,6 +650,7 @@ def test_done_under_another_title_finishes_nothing_even_after_the_claim_ran_out(
 
 def test_what_is_said_wrongly_is_told_with_a_way_that_works(three):
     long = 'Paint the door ' * 20
+    assert 'Put the rest' not in three.run(three.shop, 'wait', long, code=1)
     assert 'into --note' in three.run(three.shop, 'claim', long, code=1) and 'into --text' in three.run(three.shop, 'tell', 'web', long, code=1)
     assert 'Say with --goal' in three.run(three.shop, 'add', 'Paint the door', '--goal', '', code=1)
     three.run(three.shop, 'claim', 'Paint the door')

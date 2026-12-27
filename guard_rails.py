@@ -107,11 +107,11 @@ def breaches(before, after, author, at):
     renamed = {name: names[w['id']] for name, w in now.work.items() if name not in was.work and names.get(w['id'], name) not in now.work}
     for name in sorted({*was.work, *now.work}):
         b, a = was.work.get(renamed.get(name, name)), now.work.get(name)
-        unknown = False
-        if a and b and b['state'] == 'unreadable' and a['state'] != 'unreadable':  # it was not understood, or two had one title
+        unknown = ''
+        if a and a['state'] != 'unreadable' and (not b or b['state'] == 'unreadable'):  # it was not understood, or two had one title
             b = c.work_in(a['path'], before[a['path']], was.limit('longest-claim-hours')) if a['path'] in before else None
             if b and b['state'] == 'unreadable':
-                b, unknown = None, True  # nobody can tell who held or planned it, and somebody has to mend it
+                b, unknown = None, before[a['path']]  # somebody has to mend it, and what stood in it is not theirs
         if a == b or a and b and a['state'] != 'unreadable' and a['path'] == b['path'] and before.get(a['path']) == after.get(a['path']):
             continue  # also if a new limit makes something else of the same file
         # The files name other work by its id.  A new title there is no change here.
@@ -125,15 +125,16 @@ def breaches(before, after, author, at):
         if a['state'] == 'unreadable':
             breach('plain-files', 'left %s in a form that is not understood', a['path'])
             continue
-        new = [t for t in words(a) if t not in words(b)]
+        new = [t for t in words(a) if t not in words(b) and not (unknown and all(s in unknown for s in t.split('\n')))]
+        named = unknown.partition('\n---')[0]
         said(a['path'], new, a)
         proper(a['path'], new)
         me = (author, author.partition('/')[2])  # a person who uses Backlog.md may go by the second part alone
         own = b is not None and b['state'] == 'held' and b['agent'] in me
-        same = b is not None and name not in renamed and waits[0] == waits[1] and all(a.get(k) == b.get(k) for k in (
+        same = b is not None and name in was.work and waits[0] == waits[1] and all(a.get(k) == b.get(k) for k in (
             'state', 'agent', 'until', 'goal', 'note', 'text'))
         taken = a['state'] == 'held' and not (b is not None and b['state'] == 'held' and b['agent'] == a['agent'])
-        if taken and a['agent'] not in me and not unknown:
+        if taken and a['agent'] not in me and a['agent'] not in named:
             breach('own-choice', 'gave %s to %s, who did not take it', name, a['agent'])
         if live(b) and not own and not same and not (b['state'] == 'offered' and b['agent'] in (author, project)):
             breach('no-taking', 'changed %s, which %s holds', name, b['agent'])
@@ -145,9 +146,9 @@ def breaches(before, after, author, at):
         if b is not None and b.get('goal') and a.get('goal') != b['goal'] and (
                 live(b) or a['state'] in ('held', 'done') and b['state'] != 'done'):
             breach('fixed-goal', 'changed the goal of %s, which somebody works towards', name)
-        for planner in sorted({a[k] for k in ('planned-by', 'goal-by') if a[k] not in ('', *me, (b or {}).get(k)) and not unknown}):
+        for planner in sorted({a[k] for k in ('planned-by', 'goal-by') if a[k] not in ('', *me, (b or {}).get(k)) and a[k] not in named}):
             breach('own-name', 'planned %s in the name of %s', name, planner)
-        if a['state'] == 'done' and a.get('goal') and not a.get('note'):
+        if a['state'] == 'done' and a.get('goal') and not a.get('note') and not same:
             breach('shown-result', 'finished %s without saying what shows it', name)
         if a['state'] == 'held':
             before_it = {**a, 'after': [*a['after'], *(now.ids.get(i.lower(), i) for i in waits[0] or ())]}  # also what this step left out
@@ -241,12 +242,12 @@ def usable(files):
         return False
 
 
-def first_there(history, runs, mine=None):
-    """{words: when somebody else than the project `mine` first wrote them in a row on the board}, for these."""
+def first_there(history, board, runs, mine=None):
+    """{words: when they first stood in a row on the board}, for these.  What are the own words of the project `mine` there does not count."""
     out: dict = {}
-    for _, author, at, changes, _ in history if runs else ():
-        for path, text in changes.items() if c.project_of(author) != mine else ():
-            for t in c.texts_in(path, text) if text is not None else ():
+    for _, _, at, changes, _ in history if runs else ():
+        for path, text in changes.items():
+            for t in c.texts_in(path, text, mine, board) if text is not None else ():
                 for n in {len(run) for run in runs}:
                     out.update((run, at) for run in runs.intersection(c.in_a_row(t, n)) if run not in out)
     return out
@@ -380,7 +381,7 @@ def main(argv=None):
                     whole.update({} if b.broken else {b.place: list(steps(here, b.place, b.folder + '-steps'))})
                 except c.Failed as e:
                     b.broken = str(e)
-                b.first = functools.partial(first_there, whole.get(b.place, []))
+                b.first = functools.partial(first_there, whole.get(b.place, []), b)
             for place in known:
                 if chosen not in (None, place):
                     continue

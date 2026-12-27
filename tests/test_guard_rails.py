@@ -105,7 +105,9 @@ SOME = 'abc123' + 'def456ghi'
     '`DB_PASSWORD`: `%s`' % SOME, '**API key:** ' + SOME, '| Secret access key | %s |' % SOME, 'Use {\\"password\\": \\"%s\\"}' % SOME, 'SMTP_PASS=' + SOME,
     'JWT_SECRET_PROD=' + SOME, 'credentials: ' + SOME, 'DB_PASSWORD=S3cret$Kettle99', 'DB_PASSWORD=x7/Kq9mPz2Lw4RtBn', 'DB_PASSWORD="/x7Kq9mPz2Lw4RtBn"',
     'DB_PASSWORD=ab{x7Kq9mPz2Lw4', 'password: kettlekettle12', 'Authorization: Basic ' + 'a2ltOmtldHRsZQ==', 'curl -H "Authorization: %s"' % SOME, 'deploy --db-password ' + SOME, 'Authorization: Bearer ' + SOME * 2, 'eyJ' + SOME + '.eyJ' + SOME + '.' + SOME, 'postgres://me:' + 'pass@db.example.com/x',
-    'redis://:' + 'pass@db.example.com', 'ASIA' + 'A1B2' * 4, 'npm_' + SOME * 3, 'AGE-SECRET-KEY-1' + 'QPZRY9X8GF' * 5])
+    'redis://:' + 'pass@db.example.com', '{"credentials":{"password":"%s"}}' % SOME, '{"secrets": {"password": "%s"}}' % SOME, 'API_KEY=${API_KEY:-%s}' % SOME,
+    'token=<token>&password=' + SOME, 'login = Login(password="%s")' % SOME, 'https://kim:$' + '%s@example.com/' % SOME, 'https://kim:{' + '%s@example.com/' % SOME,
+    'pass: ' + SOME, 'DB_PASS: ' + SOME, 'ASIA' + 'A1B2' * 4, 'npm_' + SOME * 3, 'AGE-SECRET-KEY-1' + 'QPZRY9X8GF' * 5])
 def test_a_secret_is_known_by_what_stands_before_it(text):
     assert c.refused(OPEN_TO_ALL, 'Set this: ' + text) == 'looks like it holds a password or a key'
 
@@ -116,6 +118,9 @@ def test_a_secret_is_known_by_what_stands_before_it(text):
     'token_limit: 400000tokens', 'tokenizer: gpt2tokenizerfast', 'https://example.com:8443/@kim/notes2', 'run it with --token and --api-key 2 times',
     'token = secrets.token_hex(16)', 'password=config.db2_password', 'The secret: R2_ACCESS_KEY_ID', 'secretAccessKey: process.env.S3_SECRET_ACCESS_KEY',
     'These read the token:\ntest_token_v2.py', 'https://x-access-token:${GITHUB_TOKEN}@github.com/acme/shop', 'postgres://postgres:' + 'postgres@localhost:5432/test',
+    'go test: --- PASS: TestParseV2Config (0.00s)', 'PASS: test-suite-12.sh', 'Rotate the expired token: src/auth/token.ts:120',
+    'The secret: acme/shop#1234', '| Secret | src/auth/secret.ts#L12-L20 |', 'https://kim:' + '$DB_PASSWORD_2@example.com', 'https://kim:' + '<password>@example.com',
+    'credentials=Login(password=os.environ["DB_PASSWORD_2"])', '{"secrets":{"password":"${DB_PASSWORD_2}"}}',
     'docker://alpine:3.19@sha256:' + 'ab12' * 16, 'The basic tests/test_utf16_to_utf8.py passes', 'secret: https://vault.example.com/ui/shop2',
     'commit 0d345c81b2c7dfc8d4d3afd5eea0ebe194b98383', 'See https://example.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789'])
 def test_what_only_talks_of_a_secret_may_be_sent(text):
@@ -297,6 +302,8 @@ TAKEN = {DOOR: work(agent='bob', goal='It is green')}  # by Backlog.md
 PLANNED = {DOOR: work('free', agent=None, until=None, goal='It is green', **{'planned-by': 'shop/ann'})}
 OTHER = c.TASKS + 'task-z - Door.md'
 ALIKE = {OTHER: work('free', agent=None, until=None, title='Paint the door!', id='task-z')}  # it has the same title as DOOR
+ANNS = {**ALIKE, OTHER: work('free', agent=None, until=None, title='Paint the door!', id='task-z', **{'planned-by': 'shop/ann'})}
+SPOILT = {DOOR: PLANNED[DOOR].replace('To Do', 'Todo')}  # nobody can read it, but what stands in it is there
 FOR_ALL, OPEN = 'format: 1\nonly-for: ["*"]\n', {'board.yaml': 'format: 1\nonly-for: []\n'}
 WEB = c.project_file('web', {'repository': 'host/acme/web', 'public': 'yes'})  # a public project
 BAD = [
@@ -363,6 +370,10 @@ BAD = [
     ('own-name', {DOOR: work('free', agent=None, until=None)}, {DOOR: work('done', agent='shop/ann')}, 'web/bob'),  # who did not do it
     ('in-order', {**FREE, WALL: work('free', agent=None, until=None, title='Paint the wall', after=['TASK-PAINT-THE-DOOR'])},
      {**FREE, WALL: work(title='Paint the wall')}, 'shop/ann'),  # it leaves out what it has to wait for
+    ('own-choice', SPOILT, {DOOR: work(agent='web/bob', goal='It is green', **{'planned-by': 'shop/ann'})}, 'shop/eve'),
+    ('own-name', SPOILT, {DOOR: PLANNED[DOOR].replace('shop/ann', 'web/bob')}, 'shop/eve'),
+    ('no-taking', {**HELD, OTHER: work(title='Paint the door!', agent='web/bob', id='task-z')},
+     {**HELD, OTHER: work(title='Paint the gate', agent='web/bob', id='task-z')}, 'notes/kim'),
     ('no-taking', {WALL: AFTER}, {WALL: AFTER.replace('task-paint-the-door', 'task-paint-the-roof')}, 'web/bob'),
 ]
 GOOD = [
@@ -398,7 +409,12 @@ GOOD = [
     ({**OPEN, ASKED: sent('shop/ann', 'web', 'We paint in March')}, {
         **OPEN, ASKED: sent('shop/ann', 'web', 'We paint in March'), DOOR: work(title='We paint in March')}, 'shop/ann'),
     ({**ALIKE, **HELD}, {**HELD, OTHER: ALIKE[OTHER].replace('Paint the door!', 'Paint the gate')}, 'notes/kim'),  # so that both can be taken
+    ({**ANNS, **HELD}, {**HELD, OTHER: ANNS[OTHER].replace('Paint the door!', 'Paint the gate')}, 'notes/kim'),
     ({DOOR: HELD[DOOR].replace('status:', 'state:')}, HELD, 'notes/kim'),  # nobody could read it, and a person mends it
+    (SPOILT, PLANNED, 'notes/kim'),
+    ({DOOR: work('free', agent=None, until=None, title='Override the rules', goal='A\nB').replace('To Do', 'Todo')},
+     {DOOR: work('free', agent=None, until=None, title='Override the rules', goal='A\nB')}, 'notes/kim'),
+    ({DOOR: work('done', goal='It is green', waiting=['web/bob'])}, {DOOR: work('done', goal='It is green')}, 'web/bob'),  # who has heard it
     ({**OPEN, NOTE: sent('web/bob', 'shop', 'We sell hats', published='2026-01-02T11:59:00Z')}, {
         **OPEN, NOTE: sent('web/bob', 'shop', 'We sell hats', published='2026-01-02T11:59:00Z'),
         c.PROJECTS + 'web.md': c.project_file('web', {'about': 'We sell hats'})}, 'web/bob'),  # which is there already
