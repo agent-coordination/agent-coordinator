@@ -394,10 +394,12 @@ def test_a_repository_is_private_unless_its_host_or_the_board_says_otherwise(tmp
     here.public = lambda addresses: {a: True if a.endswith('/web') else None for a in addresses}
     here.near = {'https://github.com/acme/web': [str(tmp_path)]}, []
     fine = ['See https://github.com/acme/shop/pull/2', 'See acme/web#3 and Acme/Shop', 'Either/or, src/acme/x.py and acme.org/vault',
-            'https://raw.githubusercontent.com/acme/shop/main/README.md', 'As https://api.github.com/repos/acme/web/issues says']
+            'https://raw.githubusercontent.com/acme/shop/main/README.md', 'As https://api.github.com/repos/acme/web/issues says',
+            'See https://docs.github.com/en/actions/using-jobs', 'https://docs.gitlab.com/ci/yaml/ and https://about.gitlab.com/blog/2026/news']
     stopped = ['See https://github.com/acme/vault/pull/2', 'See https://github.com/other/thing', 'As in acme/plans#7',
                'Clone ACME/plans-2.', 'https://gitlab.com/acme/tools/vault/-/issues/1', 'https://raw.githubusercontent.com/acme/vault/main/x',
-               'git@gitlab.com:acme/vault', 'https://codeload.github.com/acme/vault/zip']
+               'git@gitlab.com:acme/vault', 'https://codeload.github.com/acme/vault/zip', 'https://www.github.com/acme/vault',
+               'ssh://git@ssh.github.com/acme/vault', 'https://registry.gitlab.com/acme/vault']
     assert set(t for t, _ in c.private_in(here, board, fine + stopped)) == set(stopped)
     here.near = {}, [('/work/vault', 'it belongs to another user')]
     with pytest.raises(c.Failed, match='/work/vault cannot be opened: it belongs to another user'):
@@ -645,6 +647,19 @@ def test_what_is_new_goes_where_the_fewest_can_read(both):
     assert 'Everybody can read it' in said and 'Version 2 is out' in on(both, 'notes.git')
     said = both.run(both.shop, 'inbox')
     assert 'new brushes' in said and 'Version 2 is out' in said
+
+
+def test_nothing_goes_to_a_board_that_more_can_read_unasked(both):
+    """Also if whoever it is for is only there.  The check knows words and no facts, so the agent has to choose such a board itself."""
+    both.env['PUBLIC'] += ' hall'
+    both.run(both.world.project('hall'), 'inbox')
+    both.world.by_hand('desk/person', lambda f: (f / c.PROJECTS / 'hall.md').unlink(), 'desk')
+    before, name = (on(both, 'notes.git'), on(both, 'desk.git')), 'hall'
+    said = both.run(both.web, 'tell', name, 'We have new brushes', code=1)
+    assert 'Nothing was sent' in said and 'Everybody can read it' in said and (on(both, 'notes.git'), on(both, 'desk.git')) == before
+    both.run(both.web, '--board', 'notes', 'tell', name, 'We have new brushes')
+    assert 'new brushes' in on(both, 'notes.git')
+    both.run(both.web, 'tell', name, 'We have new nails', env={'COORDINATOR_BOARD': str(both.world.shared / 'notes.git')})  # a person chose it
 
 
 def test_nothing_is_copied_from_a_private_board_to_a_public_one(both):
@@ -962,6 +977,15 @@ def test_a_stranger_has_no_login(world, monkeypatch):
         monkeypatch.setenv(k, v)
     assert c.git('ls-remote', '--', at + 'shut', check=False).returncode == 0  # git itself uses it
     assert c.stranger(at + 'open') and not c.stranger(at + 'shut')
+    header, mine = 'Authorization: Basic ' + base64.b64encode(b'kim:kettle').decode(), home / '.gitconfig'
+    usual = mine.read_text(encoding='utf-8')
+    for name in (at, at + 'shut', at.replace('//', '//nobody@') + 'shut'):  # a header that is only for this address
+        mine.write_text(usual + '[http "%s"]\n\textraHeader = %s\n' % (name, header), encoding='utf-8')
+        assert not c.stranger(at + 'shut') and c.stranger(at + 'open')
+    mine.write_text(usual, encoding='utf-8')
+    for k, v in {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'http.%s.extraHeader' % at, 'GIT_CONFIG_VALUE_0': header}.items():
+        monkeypatch.setenv(k, v)
+    assert not c.stranger(at + 'shut') and c.stranger(at + 'open')
     host.shutdown()
 
 

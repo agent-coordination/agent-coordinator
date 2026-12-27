@@ -209,7 +209,7 @@ def test_several_boards_are_read_together_and_never_guessed(world):
     assert '| Green.' in world.run(web, 'inbox')
     world.run(web, '--board', 'notes', 'claim', 'Paint the door')
     assert 'You are on this already' in world.run(web, '--board', 'other', 'claim', 'Paint the wall', code=3)
-    assert 'the same work?' in world.run(shop, '--board', 'other', 'claim', 'Paint a door')
+    assert 'the same work as yours?' in world.run(shop, '--board', 'other', 'claim', 'Paint a door')
     world.run(web, 'done', 'Paint the door')
     assert 'Paint the door' in world.run(shop, 'status') and 'Paint a door' in world.run(shop, 'status')
 
@@ -420,7 +420,7 @@ def test_work_is_held_by_one(three):
 
 def test_work_that_looks_alike_is_shown(three):
     three.run(three.web, 'claim', 'Write the documentation standard')
-    assert 'the same work?' in three.run(three.shop, 'claim', 'Documentation for the shop')
+    assert 'the same work as yours?' in three.run(three.shop, 'claim', 'Documentation for the shop')
 
 
 def test_whoever_waits_hears_when_it_is_done(three):
@@ -452,20 +452,20 @@ def test_planned_work_is_taken_in_order(three):
     assert 'has to wait for: Build the kettle' in three.run(three.web, 'claim', 'Sell the kettle', code=3)
     three.run(three.shop, 'done', 'Build the kettle', '--note', 'It boiled in 3 minutes')
     said = three.run(three.web, 'next')
-    assert 'YOUR WORK: Sell the kettle' in said and re.search('notes/.* planned it', said)
+    assert 'YOUR WORK: Sell the kettle' in said and re.search('notes/.* planned the work below', said)
 
 
 def test_whoever_takes_work_is_told_who_set_its_goal(three):
     three.run(three.notes, 'add', 'Build the kettle', '--goal', 'It boils')
     three.run(three.web, 'add', 'Build the kettle', '--goal', 'It whistles')
     said = three.run(three.shop, 'claim', 'Build the kettle')
-    assert 'ITS GOAL: It whistles' in said and me(three, three.web) + ' planned it' in said
+    assert 'ITS GOAL: It whistles' in said and me(three, three.web) + ' planned the work below' in said
     three.run(three.shop, 'release', 'Build the kettle')
     three.run(three.notes, 'add', 'Build the kettle', '--goal', 'It boils')
-    assert me(three, three.notes) + ' planned it' in three.run(three.web, 'claim', 'Build the kettle')
+    assert me(three, three.notes) + ' planned the work below' in three.run(three.web, 'claim', 'Build the kettle')
     assert 'goal-by' not in three.file(c.TASKS + 'task-build-the-kettle.md')
     three.run(three.web, 'add', 'Sell the kettle', '--goal', 'One is sold')
-    assert 'planned it' not in three.run(three.web, 'done', 'Build the kettle', '--note', 'It boiled') + three.run(three.web, 'next')
+    assert 'planned the work' not in three.run(three.web, 'done', 'Build the kettle', '--note', 'It boiled') + three.run(three.web, 'next')
 
 
 # ---- the files

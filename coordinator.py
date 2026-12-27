@@ -35,7 +35,8 @@ and the agent after its checkout.  If a board is not found, name it once with --
 with COORDINATOR_BOARD.  If two agents share a checkout, each says who it is with --as NAME.
 
 With several boards, the inbox shows all of them, an answer goes where the question is, and what is new goes to the board that the
-fewest can read.  To choose another, name it with --board.  What seems private is stopped before it is sent.
+fewest can read.  If whoever it is for is only on one that more can read, nothing is sent.  To choose a board, name it with --board.
+What seems private is stopped before it is sent.
 
 Exit status: 0 done, 1 an error, 2 wrong usage, 3 refused: somebody else was first, or a guard rail holds.
 Needs Python 3.9 or later and git.  Guide: https://github.com/agent-coordination/agent-coordinator
@@ -96,7 +97,8 @@ HOSTS = {
 }
 TITLES = 20                         # so many titles of one kind are listed at once
 MANY = 500                          # so many ids of messages are remembered in a checkout
-LINK = re.compile(r'''(?ix) \b( (?:github\.com|bitbucket\.org) [/:] [\w-]+ / [\w.-]*\w
+LINK = re.compile(r'''(?ix) \b (?<!\bdocs\.) (?<!\babout\.) (?<!\bsupport\.) (?# these hold pages, and no repositories)
+                                ( (?:github\.com|bitbucket\.org) [/:] [\w-]+ / [\w.-]*\w
                                 | gitlab\.com [/:] [\w.-]+ (?: / (?!-/) [\w.-]*\w )+ )''')
 ELSEWHERE = re.compile(r'(?i)\b(?:raw\.githubusercontent|codeload\.github|api\.github)\.com/(?:repos/)?')  # GitHub's other addresses
 LIMITS = {
@@ -112,18 +114,25 @@ LIMITS = {
     'keep-open-days': (90, 'Any other message, finished work, and unplanned work that nobody holds, is removed after this many days.'),
 }
 FINAL = ('completed', 'failed', 'rejected', 'canceled')
+ODD = 'work with an odd title'       # what the tool calls a task whose title and id try to steer
 STATES = ('working', 'input-required', 'completed', 'failed', 'rejected')  # what a reply may say; the names are A2A's
 NAME = re.compile(r'[a-z0-9][a-z0-9._-]{0,63}')
 ADDRESS = re.compile(r'[\w.@+-]{1,99}(?:/[\w.@+-]{1,99})?')  # who may stand in a message: what the tool writes, and people's names
 IDENT = re.compile(r'[\w.-]{1,200}')  # of a message
+# What stands behind a name: twelve signs with a digit and a letter among them, or many that look like chance, which can have a `/` early
+VALUE = r'''["']? (?!/|[a-z]:\\) (?=[^\s"']{0,99}\d) (?=[^\s"']{0,99}[a-z])
+            (?: [^\s"'<>{}$/]{12} | (?-i: (?=[^\s"']{0,31}[A-Z]) (?=[^\s"']{0,31}[a-z]) [A-Za-z0-9+/]{32}) )'''
 SECRETS = [
-    r'-----BEGIN [A-Z ]*PRIVATE KEY',
-    r'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,}|glpat-[\w-]{20,})',
-    r'\bsk-[\w-]{20,}',
-    r'\bAKIA[0-9A-Z]{16}\b|\bAIza[\w-]{35}|\bxox[abprs]-[\w-]{10,}',
-    r'\bhttps?://[^\s/:@]+:[^\s/@]+@',
-    r'''(?ix) \b(?:password|passwd|secret|token|api[_-]?key) ["']? \s{0,9} [:=] \s{0,9} ["']?
-              (?=[^\s"']{0,99}\d) (?=[^\s"']{0,99}[a-z]) [^\s"'<>{}$/]{12}''',
+    r'-----BEGIN [A-Z ]*PRIVATE KEY|\bAGE-SECRET-KEY-1\w{20}',
+    r'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,}|gl(?:pat|cbt|dt|ptt|rt|soat)-[\w-]{20,})',
+    r'\bsk-[\w-]{20,}|\b[rs]k_(?:live|test)_\w{16}|\b(?:npm|hf)_[A-Za-z0-9]{30}|\bpypi-\w{30}',
+    r'\bA(?:KIA|SIA)[0-9A-Z]{16}\b|\bAIza[\w-]{35}|\bxox[a-z]-[\w-]{10,}',
+    r'\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.|(?i:\b(?:bearer|basic)\s{1,9}(?=(?:[^\s\d]{0,40}\d){3})[\w.~+/-]{16})',
+    r'\b[a-zA-Z][\w+.-]{0,20}://[^\s/:@]*:[^\s/@]+@',
+    # A name may have more before it, as in DB_PASSWORD and accessToken, and some have more behind it, as in SECRET_KEY_BASE.
+    r'''(?ix) (?:pass(?:word|wd|phrase|code)|pwd|secret|token|credential|(?:api|access|account|auth|private|signing|encryption)[_-]?key)
+              (?:[_-]?access)? (?:[_-]?key)? (?:[_-]?base)? ["']? \s{0,9} (?::=|=>|[:=]) \s{0,9} ''' + VALUE,
+    r'''(?ix) (?<![\w-]) --? (?:[a-z0-9]{1,20}-){0,3} (?:password|passphrase|secret|token|api-?key) \s{1,9} ''' + VALUE,
 ]
 # Text that tries to steer another agent.  This catches plain words in English only; a board can add its own.
 STEERING = [
@@ -837,9 +846,13 @@ def readable_by_all(address):
 
 def stranger(url):
     """Whether git can read a repository without a login: not one of its own, nor one of this checkout, nor one from a file .netrc."""
+    there = int(os.environ.get('GIT_CONFIG_COUNT') or 0)
+    # A header that is set for one address goes before one that is set for all, and the most exact address goes before the others.
+    none = {'GIT_CONFIG_COUNT': str(there + 1), 'GIT_CONFIG_KEY_%d' % there: 'http.%s.extraHeader' % re.sub('^(https?://)', r'\1nobody@', url),
+            'GIT_CONFIG_VALUE_%d' % there: ''}
     return git('-c', 'credential.helper=', '-c', 'http.extraHeader=', 'ls-remote', '-q', '--',
                re.sub('^(https?://)', r'\1%s@' % 'nobody:none', url), folder=tempfile.gettempdir(), check=False, seconds=30,
-               env={'GCM_INTERACTIVE': 'never', 'GIT_ASKPASS': '', 'SSH_ASKPASS': ''}).returncode == 0
+               env={'GCM_INTERACTIVE': 'never', 'GIT_ASKPASS': '', 'SSH_ASKPASS': '', **none}).returncode == 0
 
 
 def private_in(here, board, texts, own=None):
@@ -1932,7 +1945,7 @@ def track(board):
         return ('YOU CANNOT FINISH YOUR WORK HERE: %s. Your project may not use its board now. Stop, and tell your person: %s' % (
             mild(b, ident), b.barred))
     elif b and not b.barred:
-        w = b.work.get(b.named(ident))
+        w = b.work.get(b.ids.get(ident.lower(), ''))  # not by its title, which another one can have
         if w not in mine and (w or not mine):
             w = w or {'subject': ident, 'state': 'free'}
             return ('YOU NO LONGER HOLD YOUR WORK: %s. It %s. Stop, so that it is not done twice, and tell your person. To take it again, '
@@ -2172,7 +2185,7 @@ def with_work(board, a, step, pick=None):
             w = {**w, 'published': stamp(now())}
         out = {was['path']: work_file(b, w, was if 'raw' in was else {})}
         if to:
-            title = next((t for t in (was['subject'], was['id']) if not sways(b, t)), 'work with an odd title')
+            title = next((t for t in (was['subject'], was['id']) if not sways(b, t)), ODD)
             title = ('%s: %s' % (about, title))[:200]
             b.checked.add(title)  # the tool's own words, and a title that is there or was checked
             message[:] = [*compose(b.me, 'notice', to, title, note, **{link: name})]
@@ -2243,33 +2256,30 @@ def room_for(b, w):
 
 
 def taken(board, a, w):
-    """What to say about work that I just took."""
-    out = [track(board)]
+    """What others wrote about work that I just took."""
+    out = []
     planner = w.get('goal-by') or w.get('planned-by')
     if planner and planner != board.me.full:
-        out.append('%s planned it. If it does not fit what your person asked of you, release it.' % mild(board, planner))
+        out.append('%s planned the work below. If it does not fit what your person asked of you, release it.' % mild(board, planner))
     if w.get('note') and w['note'] != line(getattr(a, 'note', None) or ''):
-        out.append('A note on it: | ' + mild(board, w['note']))
+        out.append('A note on your work: | ' + mild(board, w['note']))
     if w['text']:
-        out.append('Its description:\n' + ('\n'.join(quoted(w['text'], board.limit('longest-text'), 'the rest is in %s on the board' % mild(
+        out.append('The description of your work:\n' + ('\n'.join(quoted(w['text'], board.limit('longest-text'), 'the rest is in %s on the board' % mild(
             board, w['path']))) if not sways(board, w['text']) else '    (held back, because it tries to steer you)'))
     return '\n'.join(out)
 
 
-def begin(board, a, w):
-    new = news(board)
-    print((new + '\n\n' if new else '') + taken(board, a, w))
+def begin(board, a, w, *more):
+    print('\n\n'.join(filter(None, [news(board), taken(board, a, w), *more, track(board)])))
 
 
 def claim(board, a):
     w = with_work(board, a, lambda b, was, note, until: take(b, was, note, until, goals(a), a.again))
-    begin(board, a, w)
     mine = {x for x in slug(w['subject']).split('-') if len(x) > 3}
     alike = [(b, x) for b in board.all() for n, x in b.work.items() if x is not w and x['state'] == 'held' and not expired(x)
              and x['agent'] != b.me.full and mine & set(n.split('-'))]
-    if alike:
-        print('\nIs one of these the same work? If so, release yours and talk to them:\n%s'
-              % '\n'.join('  %s %s' % (mild(b, x['subject']), described(b, x)) for b, x in alike[:TITLES]))
+    begin(board, a, w, 'Is one of these the same work as yours? If so, release yours and talk to them:\n%s' % '\n'.join(
+        '  %s %s' % (mild(b, x['subject']), described(b, x)) for b, x in alike[:TITLES]) if alike else '')
 
 
 def ready(b):
@@ -2499,7 +2509,11 @@ def agree(board, a):
 
 
 def pick(boards, a):
-    """The board that a command is about: where the message, the work or the project is, or else the one that the fewest can read."""
+    """The board that a command is about: where the message or the work is, or else the one that the fewest can read.
+
+    A person can set another one before that, with COORDINATOR_BOARD.  Nothing goes to a board that more can read only because
+    whoever it is for is not on this one: a private fact in new words passes every check, so the agent has to choose that itself.
+    """
     usual = os.environ.get('COORDINATOR_BOARD')
     boards = sorted(boards[0].all(), key=lambda b: not usual or same(b.place) != same(place_of(usual)))
     work = getattr(a, 'work', None)
@@ -2512,7 +2526,11 @@ def pick(boards, a):
         if hasattr(a, 'id') and b.ending(a.id) or work and b.named(work) in b.work or a.what == 'next' and ready(b):
             return b
     if hasattr(a, 'whom'):
-        boards = [b for b in boards if whom == ['all'] or all(w in b.projects for w in whom)] or boards
+        there = [b for b in boards if whom == ['all'] or all(w in b.projects for w in whom)] or boards
+        if there[0].openness() > boards[0].openness():
+            raise Failed('Nothing was sent. %s: not on %s, and more can read the board at %s.%s Say which one you mean, with --board.' % (
+                a.whom, shown(boards[0].place), shown(there[0].place), there[0].readers()))
+        boards = there
     if len(boards) > 1 and not usual and boards[0].openness() == boards[1].openness() and (work or hasattr(a, 'whom')):
         raise Failed('There are several boards. Say which one you mean, with --board:\n  %s' % '\n  '.join(shown(b.place) for b in boards))
     return boards[0]

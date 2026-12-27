@@ -198,7 +198,7 @@ def breaches(before, after, author, at):
 
 def news(board):
     """The titles of the news that the tool sends about the tasks on a board."""
-    return {(s + w['subject'])[:200] for s in SENT for w in board.work.values()}
+    return {(s + t)[:200] for s in SENT for w in board.work.values() for t in (w['subject'], w['id'], c.ODD)}
 
 
 def already(board):

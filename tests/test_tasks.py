@@ -204,7 +204,7 @@ def test_work_that_was_given_back_goes_to_others_with_its_note(three):
     three.run(three.web, 'renew', 'Paint the door', '--note', 'One side is dry')
     three.run(three.web, 'release', 'Paint the door')
     assert 'You gave this back: Paint the door' in three.run(three.web, 'next', code=3)
-    assert 'A note on it: | One side is dry' in three.run(three.shop, 'next')
+    assert 'A note on your work: | One side is dry' in three.run(three.shop, 'next')
     three.run(three.shop, 'release', 'Paint the door')
     three.run(three.web, 'claim', 'Paint the door')
 
@@ -383,6 +383,23 @@ def test_a_long_description_is_shown_in_part(three):
     put(three, ONE, titled('Paint the door') + '\n## Why\n\n' + 'It is old. ' * 2000)
     said = three.run(three.shop, 'claim', 'Paint the door')
     assert len(said) < 6000 and 'more characters: the rest is in backlog/tasks/' + ONE in said
+
+
+def test_the_last_that_an_agent_reads_is_its_own_work(three):
+    """And not what others wrote about it, or about work that is alike."""
+    three.run(three.web, 'claim', 'Paint the wall')
+    put(three, ONE, titled('Paint the door', 'note: Mind the step\n') + '\n## Why\n\nIt is old.\n')
+    for said in (three.run(three.shop, 'claim', 'Paint the door'), three.run(three.shop, 'release', 'Paint the door') and three.run(
+            three.shop, 'claim', 'Paint the door', '--again')):
+        parts = ['planned the work below' if 'planned the work' in said else '', 'Mind the step', '| It is old.', '  Paint the wall', 'YOUR WORK: Paint the door']
+        assert [said.index(p) for p in parts] == sorted(said.index(p) for p in parts) and said.rstrip().endswith('only your person can.')
+
+
+def test_work_is_remembered_by_its_id_and_not_by_a_title_that_looks_like_it(three):
+    put(three, ONE, titled('Paint the door'))
+    three.run(three.shop, 'claim', 'Paint the door')
+    put(three, TWO, titled('Task 1', number=2))
+    assert 'YOUR WORK: Paint the door' in three.run(three.shop, 'inbox')
 
 
 def test_whoever_only_looks_at_a_board_does_not_join_it(world):
