@@ -1,14 +1,19 @@
 """An invented company with a few projects.  Everything runs on this computer, in a folder of its own."""
+import copy
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+import coordinator  # noqa: E402
 
 
 class World:
@@ -86,14 +91,48 @@ class World:
         self.git(here, 'push', '-q')
 
 
-@pytest.fixture
-def world(tmp_path):
-    return World(tmp_path)
+class Stage:
+    """One folder where each test finds its projects, because a repository keeps the full addresses of others.
+
+    What many tests start with is made once, and then only copied."""
+
+    def __init__(self, folder):
+        self.folder, self.now, self.kept, self.count = folder, folder / 'now', {}, 0
+
+    def start(self, name, make):
+        """What `make` returned for this name, with its files as they were then."""
+        for known in vars(coordinator).values():  # what the tool found out in this folder for the test before
+            if hasattr(known, 'cache_clear'):
+                known.cache_clear()
+        for left in reversed(range(50)) if self.now.exists() else ():
+            self.count += 1
+            try:
+                self.now.rename(self.folder / ('before-%d' % self.count))
+                break
+            except PermissionError:  # Windows can still look through the files
+                if not left:
+                    raise
+                time.sleep(0.1)
+        if name in self.kept:
+            shutil.copytree(self.folder / name, self.now, symlinks=True)
+        else:
+            self.now.mkdir()
+            self.kept[name] = make(World(self.now))
+            shutil.copytree(self.now, self.folder / name, symlinks=True, ignore=shutil.ignore_patterns('*.sample'))
+        return copy.deepcopy(self.kept[name])
+
+
+@pytest.fixture(scope='session')
+def stage(tmp_path_factory):
+    return Stage(tmp_path_factory.mktemp('stage'))
 
 
 @pytest.fixture
-def three(world):
-    """Two projects, shop and web, that found the board in the third, notes.  It is only for them, so they may write what they like."""
+def world(stage):
+    return stage.start('world', lambda world: world)
+
+
+def with_three(world):
     notes = world.project('notes')
     world.run(notes, 'init', '--only-for', 'local/*', '--only-for', 'lab')
     shop, web = world.project('shop'), world.project('web')
@@ -101,3 +140,9 @@ def three(world):
     world.run(web, 'inbox')
     world.shop, world.web, world.notes = shop, web, notes
     return world
+
+
+@pytest.fixture
+def three(stage):
+    """Two projects, shop and web, that found the board in the third, notes.  It is only for them, so they may write what they like."""
+    return stage.start('three', with_three)

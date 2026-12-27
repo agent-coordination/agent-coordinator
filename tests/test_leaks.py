@@ -49,8 +49,8 @@ class Mixed:
 
 
 @pytest.fixture
-def mixed(world):
-    return Mixed(world)
+def mixed(stage):
+    return stage.start('mixed', Mixed)
 
 
 # ---- a board that anybody may use
@@ -1034,13 +1034,18 @@ def test_a_person_can_say_that_a_project_is_public(mixed):
 
 
 # ---- several boards: one that everybody can read, and one that only the projects here can
-@pytest.fixture
-def both(mixed):
+def with_both(world):
+    mixed = Mixed(world)
     mixed.env['PRIVATE'] += ' desk'
     mixed.run(mixed.world.project('desk'), 'init', '--shared')
     for here in (mixed.shop, mixed.web, mixed.vault):
         mixed.run(here, '--board', str(mixed.world.shared / 'desk.git'), 'inbox')
     return mixed
+
+
+@pytest.fixture
+def both(stage):
+    return stage.start('both', with_both)
 
 
 def on(both, name):
@@ -1293,14 +1298,19 @@ def test_a_private_board_out_of_reach_stops_what_goes_to_another_one(mixed):
     assert 'Nothing was sent. It cannot be compared with another board' in said
 
 
-@pytest.fixture
-def private(mixed):
-    """Two private boards: attic may use both, and nobody else both of them.  The repository vault has nothing to do with either."""
+def with_private(world):
+    mixed = Mixed(world)
     mixed.env['PRIVATE'] += ' lab mill'
     for name in ('lab', 'mill'):
         mixed.run(mixed.world.project(name), 'init', '--only-for', 'local/*/' + name, '--only-for', 'local/*/attic')
         mixed.run(mixed.attic, '--board', str(mixed.world.shared / (name + '.git')), 'inbox')
     return mixed
+
+
+@pytest.fixture
+def private(stage):
+    """Two private boards: attic may use both, and nobody else both of them.  The repository vault has nothing to do with either."""
+    return stage.start('private', with_private)
 
 
 def by_hand(world, board, author, change):
