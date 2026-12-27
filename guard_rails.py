@@ -24,6 +24,9 @@ EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 KNOWN = re.compile(r'README\.md|%s|seen/[^/]+\.yaml|(?:%s)[^/]+\.md' % (
     '|'.join(map(re.escape, c.SETTINGS)), '|'.join((c.TASKS, c.MESSAGES, c.PROJECTS))), re.S)
 MOVED = re.compile(r'(?:%s|%s)([^/]+)' % (c.COMPLETED, c.ARCHIVED), re.S)
+# Where a file names a project that is there: its own files, its number, and the ids that this tool once made out of its name.
+TRACE = re.compile(r'(?m)^(?:seen/|%s)([^/\n]+)\.(?:yaml|md)$|(?<![^\W_])(project-(?=[a-f]*\d)[0-9a-f]{6})(?![^\W_])|(?<!\d)\d{8}-\d{6}-([\w.-]+?)-'
+                   r'[0-9a-f]{6}(?![\w-])' % re.escape(c.PROJECTS))
 EARLY = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)
 LATE = datetime.timedelta(minutes=5)  # so far apart may two clocks be
 SENT = tuple(s + ': ' for s in c.NEWS)  # how the tool begins the title of news about a task
@@ -43,8 +46,9 @@ def words(entry):
         return []
     names = [entry.get(k) for k in ('type', 'state', 'answers', 'context', 'work', 'offer', 'urgent', 'planned-by', 'goal-by')] + [
         n for k in ('waiting', 'after', 'to') for n in entry.get(k, [])] + entry.get('raw', {}).get('assignee', [])
-    return c.told(entry) + [n for n in names if n and re.search(r'\s', n)] + (  # an id that the tool did not make out of the title
-        [entry['id']] if 'subject' in entry and c.slug(entry['subject']) not in entry['id'].lower() else [])
+    own = [entry.get('title')] if 'repository' in entry else [  # an id that the tool did not make out of the title
+        entry['id']] if 'subject' in entry and c.slug(entry['subject']) not in entry['id'].lower() else []
+    return c.told(entry) + [n for n in names if n and re.search(r'\s', n)] + [t for t in own if t]
 
 
 def breaches(before, after, author, at):
@@ -103,6 +107,14 @@ def breaches(before, after, author, at):
         elif path == 'backlog/config.yml' and re.search('(?i)on_?status_?change', after[path]) or path in now.odd:
             breach('plain-files', 'left %s in a form that is not understood, or with a command in it', path)
 
+    lost = {p for w in now.work.values() if w['state'] == 'unreadable' for p in w.get('twice', [w['path']])}
+    for path in sorted(p for p in lost if before.get(p) != after[p]):  # nobody can read it, but what somebody wrote into it is there
+        old = before.get(path, '').split('\n')
+        new = '\n'.join(s for s in after[path].split('\n') if s not in old)
+        rough = re.sub(r'(?m)^(?:---|(?:%s):.*)$\n?' % '|'.join(k for k in c.TASK if k not in ('title', 'note')), '', new).strip()
+        said(path, [rough] if rough else [], {})
+        proper(path, [new])
+
     names = {w['id']: name for name, w in was.work.items()}
     renamed = {name: names[w['id']] for name, w in now.work.items() if name not in was.work and names.get(w['id'], name) not in now.work}
     for name in sorted({*was.work, *now.work}):
@@ -125,7 +137,7 @@ def breaches(before, after, author, at):
         if a['state'] == 'unreadable':
             breach('plain-files', 'left %s in a form that is not understood', a['path'])
             continue
-        new = [t for t in words(a) if t not in words(b) and not (unknown and all(s in unknown for s in t.split('\n')))]
+        new = [t for t in words(a) if t not in words(b) and not stood(t, unknown)]
         named = unknown.partition('\n---')[0]
         said(a['path'], new, a)
         proper(a['path'], new)
@@ -148,7 +160,7 @@ def breaches(before, after, author, at):
             breach('fixed-goal', 'changed the goal of %s, which somebody works towards', name)
         for planner in sorted({a[k] for k in ('planned-by', 'goal-by') if a[k] not in ('', *me, (b or {}).get(k)) and a[k] not in named}):
             breach('own-name', 'planned %s in the name of %s', name, planner)
-        if a['state'] == 'done' and a.get('goal') and not a.get('note') and not same:
+        if a['state'] == 'done' and a.get('goal') and not a.get('note') and not same and not unknown:
             breach('shown-result', 'finished %s without saying what shows it', name)
         if a['state'] == 'held':
             before_it = {**a, 'after': [*a['after'], *(now.ids.get(i.lower(), i) for i in waits[0] or ())]}  # also what this step left out
@@ -206,6 +218,11 @@ def breaches(before, after, author, at):
     return out
 
 
+def stood(text, file):
+    """Whether each line of this text stands in a file that nobody could read, also behind the signs of a quoted value."""
+    return bool(file) and all(s in file or s in re.sub(r'\\(.)', r'\1', file) for s in text.split('\n'))
+
+
 def news(board):
     """The titles of the news that the tool sends about the tasks on a board."""
     return {(s + t)[:200] for s in SENT for w in board.work.values() for t in (w['subject'], w['id'], c.ODD)}
@@ -245,8 +262,11 @@ def usable(files):
 def first_there(history, board, runs, mine=None):
     """{words: when they first stood in a row on the board}, for these.  What are the own words of the project `mine` there does not count."""
     out: dict = {}
-    for _, _, at, changes, _ in history if runs else ():
+    for _, author, at, changes, _ in history if runs else ():
         for path, text in changes.items():
+            entry = c.entry_in(path, text)
+            if mine and c.project_of(author) == mine and (not entry or entry.get('state') == 'unreadable'):
+                continue
             for t in c.texts_in(path, text, mine, board) if text is not None else ():
                 for n in {len(run) for run in runs}:
                     out.update((run, at) for run in runs.intersection(c.in_a_row(t, n)) if run not in out)
@@ -265,6 +285,26 @@ def put(files, changes):
     return {p: t for p, t in {**files, **changes}.items() if t is not None}
 
 
+def home_of(path, text):
+    """{a project: its repository, and whether it says that everybody can read that}, if this file is about one."""
+    entry = c.entry_in(path, text) if path.startswith(c.PROJECTS) else None
+    return {path[len(c.PROJECTS):-3]: (entry['repository'], entry.get('public') == 'yes')} if entry and entry['repository'] else {}
+
+
+def named_in(path, text):
+    """The projects that a file shows to be there, whoever wrote it."""
+    entry = c.entry_in(path, text) if text else None
+    agents = [entry.get(k) or '' for k in ('from', 'agent', 'planned-by', 'goal-by')] + [
+        a for k in ('waiting', 'to') for a in entry.get(k, [])] if entry else []
+    return {name for m in TRACE.findall('%s\n%s' % (path, text)) for name in m if name and text is not None}.union(*map(of_agent, agents))
+
+
+def of_agent(author):
+    """The project of an author, if it is one and no person, whose name can hold a / too."""
+    project, _, agent = author.partition('/')
+    return {project} if c.NAME.fullmatch(project) and c.NAME.fullmatch(agent) else set()
+
+
 def outside(here, place, start, history, others, rules):
     """What the files alone cannot show: [(rail, commit, author, at, what happened)].
 
@@ -272,14 +312,24 @@ def outside(here, place, start, history, others, rules):
     the other boards that this checkout knows.  `start` holds the files before the first step, and `rules` is the last board.yaml that
     could be used.
     """
-    out, texts, after = [], {}, start
+    out, texts, after, traces, places = [], {}, start, {}, {}
+    board = State({**start, 'board.yaml': rules})
+    board.here, board.address = here, place[0]
+    everybody = board.exposed() and (board.openness() == c.PUBLIC or board.open_to_strangers)
     known = already(State({**start, 'board.yaml': rules}))  # whoever says it once more tells nothing
+    for path, text in start.items():
+        places.update(home_of(path, text))
     for commit, author, at, before, after, _ in with_files(history, start):
-        here_now: list = []
+        here_now, there = [], of_agent(author)
         for path in [p for p in after if before.get(p) != after[p]]:
+            places.update(home_of(path, after[path]))
+            there |= named_in(path, after[path]) - named_in(path, before.get(path)) if path != 'README.md' else set()
             entry, old = (c.entry_in(path, files.get(path)) for files in (after, before))
             if entry and entry.get('state') != 'unreadable':
-                new = [t for t in words(entry) if t not in words(old)] if not agreed(entry, at) else []
+                spoilt = before.get(path, '') if old and old.get('state') == 'unreadable' else ''
+                new = [] if agreed(entry, at) and not everybody else [
+                    t for t in words(entry) + (entry.get('to', []) if everybody else [])
+                    if t not in words(old) and path != c.PROJECTS + t + '.md' and not stood(t, spoilt)]
             else:
                 new = [after[path]] if path not in (*c.SETTINGS, 'README.md') and not path.startswith('seen/') else []
             for t in new:
@@ -288,28 +338,33 @@ def outside(here, place, start, history, others, rules):
             here_now += words(entry) if entry else new
             here_now += [(s + entry['subject'])[:200] for s in SENT] if entry and 'subject' in entry else []
         known.update(here_now)
+        for name in there if everybody else ():
+            traces.setdefault((name, c.project_of(author)), (commit, author, at))
     if not history:
         return out
     commit, author, at, *_ = history[-1]
     board = State({**after, 'board.yaml': rules})
-    board.address = place[0]
-    if board.only_for and (here.public([place[0]])[place[0]] or board.open_to_strangers):
+    board.here, board.address = here, place[0]
+    if board.only_for and (board.read_by_all() or board.open_to_strangers):
         out.append(('right-board', commit, author, at, 'left a board for private matters where everybody can read it'))
     declared = {n: p['repository'] for n, p in board.projects.items() if p.get('public') == 'yes' and isinstance(p.get('repository'), str)}
-    answers = here.public(['https://' + r for r in declared.values()])
+    answers = here.public(['https://' + r for r in {*declared.values(), *(r for r, _ in places.values())}])
     out += [('no-leaks', commit, author, at, 'left %s on the board as public, but its host says that it is not' % n)
             for n, r in declared.items() if answers['https://' + r] is False and not board.only_for]
-    board.others, hits = others, []
+    out += [('no-leaks', *step, 'shows that %s is there, on a board that everybody can read, and it is not known to be public' % n)
+            for (n, _), step in traces.items() for r, says in [places.get(n, ('', False))]
+            if not r or not (says if answers['https://' + r] is None else answers['https://' + r])]
+    board.others, hits, fine = others, [], c.public_links(here, texts)
     for name in {c.project_of(author) for _, author, _, _ in texts.values()}:
         board.me = c.Me(name, '', declared.get(name, ''), public=name in declared)
         hits += c.copied(board, [t for t, (_, author, _, _) in texts.items() if c.project_of(author) == name],
-                         {t: at for t, (_, _, at, _) in texts.items()})
+                         {t: at for t, (_, _, at, _) in texts.items()}, fine)
     mine = c.repository(here.address()) if here.top else ''
     ours = {n for n, p in board.projects.items() if mine and p.get('repository') == mine and (n in declared or board.only_for)}
     own = {t for t, (_, author, _, _) in texts.items() if c.project_of(author) in ours}
     board.me = c.Me('', '', mine if c.within(board.only_for, *ours) else '')  # a private board can be for a project by its name
     order = {t: n for n, t in enumerate(texts)}
-    for text, why in sorted({*hits, *c.private_in(here, board, list(texts), own)}, key=lambda hit: (order[hit[0]], hit[1])):
+    for text, why in sorted({*hits, *c.private_in(here, board, list(texts), own, fine)}, key=lambda hit: (order[hit[0]], hit[1])):
         commit, author, at, path = texts[text]
         out.append(('no-leaks', commit, author, at, 'wrote %s: %s' % (path, why)))
     return out

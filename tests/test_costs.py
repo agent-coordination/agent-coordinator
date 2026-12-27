@@ -10,6 +10,11 @@ def test_an_inbox_with_nothing_new_is_two_short_lines(three):
     assert three.run(three.shop, 'inbox', '--quiet') == ''
 
 
+def read_by_shop(three):
+    """How many messages the board has as read by the project shop."""
+    return len(re.findall('[0-9a-f]{10}-[0-9a-f]{6}', three.file('seen/shop.yaml')))
+
+
 def test_starting_and_finishing_work_are_the_only_calls_that_are_needed(three):
     three.run(three.web, 'tell', 'all', 'We have new brushes', '--text', 'They are in the shed.')
     before = len(three.git(three.shared / 'notes.git', 'rev-list', 'agent-board').split())
@@ -18,7 +23,7 @@ def test_starting_and_finishing_work_are_the_only_calls_that_are_needed(three):
     said = three.run(three.shop, 'done', 'Paint the door', '--note', 'See the photo')
     assert '| They are in the shed.' in said
     said = three.run(three.shop, 'claim', 'Paint the wall', '--goal', 'It is white')
-    assert 'brushes' not in said and 'Other agents' not in said and '-web-' in three.file('seen/shop.yaml')
+    assert 'brushes' not in said and 'Other agents' not in said and read_by_shop(three) == 1
     assert len(three.git(three.shared / 'notes.git', 'rev-list', 'agent-board').split()) == before + 3
 
 
@@ -45,7 +50,7 @@ def test_what_was_not_shown_is_not_marked(three):
         three.run(three.web, 'tell', 'shop', 'Part %d' % n, '--text', 'x' * 200)
     assert three.run(three.shop, 'inbox').count('want of room') == 2
     three.run(three.shop, 'claim', 'Paint the door')
-    assert three.file('seen/shop.yaml').count('-web-') == 1
+    assert read_by_shop(three) == 1
     assert three.run(three.shop, 'done', 'Paint the door').count('x' * 200) == 1
 
 

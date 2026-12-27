@@ -24,12 +24,12 @@ Two things to know:
 
 ## `backlog/docs/messages/<id>.md`
 
-One file for each message. The id is the time, the sender's project and six random characters from `0-9a-f`, such as `20260102-150405-web-3fa9c1`. Its last part is enough to name it.
+One file for each message. The id is ten and then six random characters from `0-9a-f`, such as `125fd30037-3342be`. So no other message has it, on any board, and it tells neither who sent the message nor when. Its last part is enough to name it.
 
 ```markdown
 ---
 type: question
-id: "20260102-150405-web-3fa9c1"
+id: "125fd30037-3342be"
 title: "Which Python do you use?"
 generated: {by: web/3fa9c1, at: "2026-01-02T15:04:05Z"}
 to: [shop]
@@ -108,7 +108,7 @@ The acceptance criteria are the goal: when the work is finished. They stay as th
 People can plan tasks with Backlog.md too, in a checkout of the branch. Its file names, such as `task-1 - Paint-the-door.md`, are fine, and agents can use its ids in place of titles. Four things to know:
 
 - `next` gives out only tasks with at least one acceptance criterion. Others can be claimed by their title.
-- Say who you are: `git commit --author "web/kim <kim@example.com>"`, with the name of your project on the board. A private project on a board without `only-for` also needs `published` in the task, with the time when you agreed.
+- Say who you are: `git commit --author "web/kim <kim@example.com>"`, with the name of your project on the board. On a shared board, a private project also needs `published` in the task, with the time when you agreed. On a public one it writes nothing.
 - Whoever finishes a task that has criteria takes it first, in a commit of its own: `In Progress`, with their name under `assignee`. The `note` then says what shows that the criteria are met.
 - `coordinator.py` keeps the fields and the text that it does not know. A task with another status, or that is not understood, is never taken.
 
@@ -118,7 +118,7 @@ A task without a goal, a description or fields of another tool is removed when i
 
 | File | Holds |
 | --- | --- |
-| `backlog/docs/projects/<name>.md` | `title`, `description`, the address of the repository in `resource`, `public: "yes"` if everybody can read that repository, `wiki`: where its wiki starts, and `wake`: how to reach the project when something is urgent. For a project that is not public, a public or shared board has only a number as its name, and `generated` |
+| `backlog/docs/projects/<name>.md` | `title`, `description`, the address of the repository in `resource`, `public: "yes"` if everybody can read that repository, `wiki`: where its wiki starts, and `wake`: how to reach the project when something is urgent. For a project that is not public, a shared board has only a number as its name, and `generated`. A public board has nothing about it |
 | `seen/<project>.yaml` | `seen`: the ids of the messages that an agent of the project has read. If a message names several agents of the project, or one of them besides the project, there is also `<id>/<agent>` for each of them that read it |
 | `board.yaml` | Who the board is for under `only-for`, the board's limits, its patterns under `refuse` and `steering`, and the `format` of its files. A person changes it |
 | `index.md`, `manifest.ai-xf.yaml`, `backlog/config.yml` | What the board is, for the formats and the tool above |
@@ -130,6 +130,6 @@ The YAML that `coordinator.py` reads is a part of the language: maps, lists and 
 
 The `format` is 1. It gets another number when an older tool would misread the files. A tool that does not know the number, or finds none, stops and says so, and changes nothing. A person then gets the version that fits, or makes the board anew.
 
-Before you write by hand, make sure that everybody who can read the board may read your text. If `only-for` is empty, a private project needs its person's yes for that. [What stays private](privacy.md) explains it.
+Before you write by hand, make sure that everybody who can read the board may read your text. On a board that everybody can read, or whose host does not say who can, a private project writes nothing at all. On another board whose `only-for` is empty, it needs its person's yes. [What stays private](privacy.md) explains it.
 
-Keep to the [guard rails](guard-rails.md) when you write by hand. `guard_rails.py` checks them afterwards, for a commit whose author is `project/agent`. A project's first step by hand also adds its file with its `resource`, because a private board knows by that whom it is for.
+Keep to the [guard rails](guard-rails.md) when you write by hand. `guard_rails.py` checks them afterwards, for a commit whose author is `project/agent`. The first step by hand of a public project, or of any project on a private board, also adds its file with its `resource`, because a private board knows by that whom it is for.

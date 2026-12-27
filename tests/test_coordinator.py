@@ -398,7 +398,7 @@ def test_what_names_several_agents_stays_until_each_of_them_read_it(three):
     three.run(three.shop, 'claim', 'Paint the door')  # each change removes what is old
     assert 'is dry' in three.run(other, 'inbox')
     three.run(other, 'claim', 'Sweep the floor')
-    assert all('/%s"' % name.partition('/')[2] in three.file('seen/web.yaml') for name in names)
+    assert all(re.search('/%s[],"]' % name.partition('/')[2], three.file('seen/web.yaml')) for name in names)
     three.run(three.shop, 'renew', 'Paint the door')
     assert not [f for f in three.files() if f.startswith(c.MESSAGES)]
 
@@ -424,6 +424,16 @@ def test_news_reaches_everybody_once_and_later_comers_too(three):
         assert three.run(here, 'inbox', '--quiet') == ''
     assert 'The new standard is out' in three.run(three.project('late'), 'inbox')
     assert 'The new standard is out' not in three.run(three.web, 'inbox')
+
+
+def test_an_id_tells_neither_who_sent_a_message_nor_when(three):
+    for about in ('First', 'Second', 'Third'):
+        three.run(three.web, 'tell', 'shop', about)
+        time.sleep(1.1)  # what is said about the time has whole seconds
+    ids = [f[len(c.MESSAGES):-3] for f in three.files() if f.startswith(c.MESSAGES)]
+    assert len(ids) == 3 and all(re.fullmatch('[0-9a-f]{10}-[0-9a-f]{6}', i) for i in ids)
+    said = three.run(three.shop, 'inbox')
+    assert said.index('First') < said.index('Second') < said.index('Third')
 
 
 def test_a_message_for_one_agent_is_only_named_to_the_others(three):
@@ -732,18 +742,19 @@ def test_a_broken_file_is_named_and_never_taken_for_free(three):
 
 def test_old_messages_go_and_open_ones_stay(three, monkeypatch):
     three.run(three.web, 'tell', 'shop', 'News')
+    three.run(three.web, 'tell', 'web', 'For the others of us')
     three.run(three.web, 'ask', 'shop', 'A question')
     board = c.Board.__new__(c.Board)
     board.files = {p: three.file(p) for p in three.files()}
     board.who = lambda b: c.Me('shop', 'x')
     board.read()
-    later, news = c.now(), next(i for i, m in board.messages.items() if m['kind'] == 'notice')
+    later, news = c.now(), next(i for i, m in board.messages.items() if m['about'] == 'News')
     monkeypatch.setattr(c, 'now', lambda: later + c.datetime.timedelta(days=20))
     assert c.tidy(board) == {}
     board.seen['shop'] = {news}
     assert list(c.tidy(board)) == [c.MESSAGES + news + '.md']
     monkeypatch.setattr(c, 'now', lambda: later + c.datetime.timedelta(days=100))
-    assert len(c.tidy(board)) == 2
+    assert len(c.tidy(board)) == 3
 
 
 def test_the_overview_shows_text_as_text(three):

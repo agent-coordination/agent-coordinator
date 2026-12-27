@@ -1,6 +1,6 @@
 """Runs coordinator.py or guard_rails.py as if a git host had said which repositories are public.  No test asks a real host.
 
-PUBLIC and PRIVATE hold names of repositories.  The host does not know any other.  ASKED is a file that notes each question.
+PUBLIC and PRIVATE hold names of repositories.  The host does not know any other.  PRIVATE can have the owner too, as in owner/name.  ASKED is a file that notes each question.
 A stranger can read those in STRANGERS.  With TOMORROW it is a day later.
 """
 import io
@@ -23,9 +23,10 @@ def urlopen(ask, timeout):
     name = ask.full_url.rpartition('/')[2]
     with one_at_a_time, open(os.environ['ASKED'], 'a', encoding='utf-8') as f:
         f.write(ask.full_url + '\n')
-    if name not in os.environ['PUBLIC'].split() + os.environ['PRIVATE'].split():
+    known = '/'.join(ask.full_url.split('/')[-2:]) in os.environ['PRIVATE'].split()
+    if not known and name not in os.environ['PUBLIC'].split() + os.environ['PRIVATE'].split():
         raise urllib.error.HTTPError(ask.full_url, 403, 'not now', None, None)
-    return io.BytesIO(json.dumps({'private': name not in os.environ['PUBLIC'].split()}).encode())
+    return io.BytesIO(json.dumps({'private': known or name not in os.environ['PUBLIC'].split()}).encode())
 
 
 today = coordinator.now()
