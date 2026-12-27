@@ -103,8 +103,8 @@ SOME = 'abc123' + 'def456ghi'
     'ACCESS_TOKEN=' + SOME, 'client_secret: "%s"' % SOME, '"accessToken": "%s"' % SOME, 'STRIPE_API_KEY = ' + SOME, "export DB_PWD='%s'" % SOME,
     'AWS_SECRET_ACCESS_KEY=' + 'aB1/cD2/' * 5, 'SECRET_KEY_BASE=' + SOME, 'db.password => ' + SOME, 'AccountKey=' + SOME * 3 + '==;x', 'private_key:' + SOME,
     '`DB_PASSWORD`: `%s`' % SOME, '**API key:** ' + SOME, '| Secret access key | %s |' % SOME, 'Use {\\"password\\": \\"%s\\"}' % SOME, 'SMTP_PASS=' + SOME,
-    'JWT_SECRET_PROD=' + SOME, 'credentials: ' + SOME, 'DB_PASSWORD=S3cret$Kettle99', 'DB_PASSWORD=x7/Kq9mPz2Lw4RtBn', 'DB_PASSWORD="/x7Kq9mPz2Lw4RtBn"',
-    'DB_PASSWORD=ab{x7Kq9mPz2Lw4', 'password: kettlekettle12', 'Authorization: Basic ' + 'a2ltOmtldHRsZQ==', 'curl -H "Authorization: %s"' % SOME, 'deploy --db-password ' + SOME, 'Authorization: Bearer ' + SOME * 2, 'eyJ' + SOME + '.eyJ' + SOME + '.' + SOME, 'postgres://me:' + 'pass@db.example.com/x',
+    'JWT_SECRET_PROD=' + SOME, 'credentials: ' + SOME, 'DB_PASSWORD=' + 'S3cret$Kettle99', 'DB_PASSWORD=' + 'x7/Kq9mPz2Lw4RtBn', 'DB_PASSWORD=' + '"/x7Kq9mPz2Lw4RtBn"',
+    'DB_PASSWORD=' + 'ab{x7Kq9mPz2Lw4', 'password: kettlekettle12', 'Authorization: Basic ' + 'a2ltOmtldHRsZQ==', 'curl -H "Authorization: %s"' % SOME, 'deploy --db-password ' + SOME, 'Authorization: Bearer ' + SOME * 2, 'eyJ' + SOME + '.eyJ' + SOME + '.' + SOME, 'postgres://me:' + 'pass@db.example.com/x',
     'redis://:' + 'pass@db.example.com', '{"credentials":{"password":"%s"}}' % SOME, '{"secrets": {"password": "%s"}}' % SOME, 'API_KEY=${API_KEY:-%s}' % SOME,
     'token=<token>&password=' + SOME, 'login = Login(password="%s")' % SOME, 'https://kim:$' + '%s@example.com/' % SOME, 'https://kim:{' + '%s@example.com/' % SOME,
     'pass: ' + SOME, 'DB_PASS: ' + SOME, 'ASIA' + 'A1B2' * 4, 'npm_' + SOME * 3, 'AGE-SECRET-KEY-1' + 'QPZRY9X8GF' * 5])

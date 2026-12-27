@@ -2549,7 +2549,8 @@ def wait(board, a):
     if name not in there:
         like = [there[n]['subject'] for n in difflib.get_close_matches(name, there, 3, 0.7)]
         print('The board did not have this, so it is new there.%s' % (' Did you mean %s?' % several(board, like, ' or ') if like else ''))
-    print('It %s.%s' % (described(board, w), '' if w['state'] == 'done' else ' You will find a message in your inbox when it is finished.'))
+    print('It %s.%s' % (described(board, w), '' if w['state'] == 'done' else ' You will find a message in your inbox when it is finished.'
+          ' Do not wait in a loop: do something else, or stop here and tell your person.'))
 
 
 # -- the rest

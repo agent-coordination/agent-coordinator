@@ -490,7 +490,7 @@ def test_two_agents_of_one_project_both_hear_what_they_wait_for(three):
     other = three.clone('web', 'web2')
     three.run(three.shop, 'claim', 'Paint the door')
     for here in (three.web, other):
-        assert 'You will find a message' in three.run(here, 'wait', 'Paint the door')
+        assert 'Do not wait in a loop' in three.run(here, 'wait', 'Paint the door')
     three.run(three.shop, 'done', 'Paint the door')
     assert 'Finished: Paint the door' in three.run(three.web, 'inbox')
     three.run(three.web, 'claim', 'Hang the sign')  # this marks what it has read

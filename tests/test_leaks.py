@@ -10,6 +10,7 @@ import pathlib
 import re
 import sys
 import threading
+import time
 import types
 import unicodedata
 import urllib.error
@@ -807,6 +808,7 @@ def test_an_answer_does_not_make_a_question_the_words_of_others(both):
 def test_what_a_project_says_first_in_public_can_be_its_note_in_private(both):
     both.run(both.shop, '--board', 'desk', 'claim', 'Mend the kettle', '--goal', 'It holds water')
     both.run(both.shop, '--board', 'notes', 'tell', 'all', PLAN[:150])
+    time.sleep(1.1)  # a history knows only whole seconds
     both.run(both.shop, '--board', 'desk', 'done', 'Mend the kettle', '--note', PLAN[:150])
     assert 'no breach' in both.run(both.web, '--board', 'notes', tool='guard_rails')
 
