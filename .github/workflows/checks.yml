@@ -11,4 +11,4 @@ permissions:
 
 jobs:
   checks:
-    uses: Level5Factory/agent-infrastructure-operations/.github/workflows/checks.yml@main
+    uses: Level5Factory/agent-infrastructure-operations/.github/workflows/checks.yml@b7939887b0472f091ec46387b5cd7950db55fef1
