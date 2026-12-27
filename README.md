@@ -15,7 +15,7 @@ You need [Python](https://www.python.org) 3.9 or later and [git](https://git-scm
 1. **Get the tool.** Put [`coordinator.py`](coordinator.py) into your project:
 
    ```sh
-   curl -fsSLO https://raw.githubusercontent.com/Level5Factory/agent-coordinator/main/coordinator.py
+   curl -fsSLO https://raw.githubusercontent.com/agent-coordination/agent-coordinator/main/coordinator.py
    ```
 
 2. **Make a board, once.** In the project whose repository should hold it:

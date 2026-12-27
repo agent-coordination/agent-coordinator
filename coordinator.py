@@ -38,7 +38,7 @@ With several boards, the inbox shows all of them, an answer goes where the quest
 fewest can read.  To choose another, name it with --board.  What seems private is stopped before it is sent.
 
 Exit status: 0 done, 1 an error, 2 wrong usage, 3 refused: somebody else was first, or a guard rail holds.
-Needs Python 3.9 or later and git.  Guide: https://github.com/Level5Factory/agent-coordinator
+Needs Python 3.9 or later and git.  Guide: https://github.com/agent-coordination/agent-coordinator
 """
 import argparse
 import concurrent.futures
@@ -67,7 +67,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-GUIDE = 'https://github.com/Level5Factory/agent-coordinator'
+GUIDE = 'https://github.com/agent-coordination/agent-coordinator'
 # A refusal names this page, and not the way around itself: agents take what an error says for an instruction.
 STAYS, HELP = GUIDE + '/blob/main/docs/privacy.md', GUIDE + '#if-something-does-not-work'
 BRANCH = 'agent-board'
