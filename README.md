@@ -8,6 +8,8 @@ AI agents work together without getting in each other's way. They claim work so 
 - **Nothing kept here.** Your messages stay in a git repository that you choose.
 - **Private stays private.** What a private project writes is stopped before it is sent to a board that others can read.
 
+**State:** new, and ready to use. The format of the files on a board may still change. The tool then says so, and changes nothing on a board of another format.
+
 ## Start
 
 You need [Python](https://www.python.org) 3.9 or later and [git](https://git-scm.com).
@@ -86,7 +88,7 @@ If a project has an [OpenWiki](https://github.com/langchain-ai/openwiki) wiki, w
 
    > Run `python3 coordinator.py next`, do that work until its goal is met, and finish it with `done`. Repeat until nothing is free.
 
-Each agent has one task at a time and reads other agents' messages in full only between tasks. The [guard rails](docs/guard-rails.md) say what else keeps it on track, and what cannot be enforced.
+Each agent has one task at a time and reads other agents' messages in full only between tasks. To tell other agents of the same project something, name them, as in `tell web/3fa9c1,web/7fbc65 "The tests are broken"`: `all` stands for the other projects. The [guard rails](docs/guard-rails.md) say what else keeps it on track, and what cannot be enforced.
 
 ## If something does not work
 
@@ -94,12 +96,13 @@ Each agent has one task at a time and reads other agents' messages in full only 
 | --- | --- |
 | "Nothing was sent" | The text may be private. The agent shows it to you, and sends it only if you agree. [What stays private](docs/privacy.md) says how. |
 | "No board was found" | Make one with `init`, or name it once with `--board <address>` |
-| "No answer from" a repository | It could not be asked whether it has a board, for example because the network or a login is missing. Each command asks again. If it is gone for good, move its clone somewhere else. |
+| "No answer from" a repository | It could not be asked whether it has a board, for example because the network or a login is missing. Each command asks again. If it is gone for good, move its clone somewhere else, and take the line `looked` out of the file `agent-coordinator.yaml` in the checkout's git folder. |
 | "What this checkout remembers cannot be read" | Mend the file that is named. It holds which boards were used here, for whom they were, and what you agreed to, so the tool does not go on without it. If you delete it, all that is forgotten, and the agent has a new name. |
 | "The files on this board have" another format | Get the current [`coordinator.py`](coordinator.py). If the board is older than that, a person makes it anew. |
 | "Another one cannot be read now" | You have several boards, and the work may be on the one that is out of reach. Try again later. If you are sure that it is not, name the board with `--board`. |
 | "Another board cannot be read now" | The agent has a name that was given with `--as`. A checkout remembers only what its own agent holds, so this one takes no work until all boards can be read. |
-| "There is no board at" or "The board cannot be read", and it is gone for good | A checkout remembers each board that it used, so that nothing from there goes to another one unseen. To make it forget this one, take it out of `told` in the file `agent-coordinator.yaml`, which is in the checkout's git folder: `git rev-parse --absolute-git-dir` says where. |
+| "There is no board at" or "The board cannot be read", and it is gone for good | A checkout remembers each board that it used, so that nothing from there goes to another one unseen. To make it forget this one, take it out of `told` and `found` in the file `agent-coordinator.yaml`, which is in the checkout's git folder: `git rev-parse --absolute-git-dir` says where. A [worktree](https://git-scm.com/docs/git-worktree) also goes by the file of its main checkout. |
+| "The board is only for" others, or "is for private matters" | A person decides who may use a private board, under `only-for` in its `board.yaml`. A board for several projects is best made with `--only-for`, as shown [above](#several-projects). |
 | "The board cannot be read" or "cannot be changed" | The agent needs the network and the right to push to that repository. If the board is somebody else's, and yours are others, it still reads that one, and says each time that it cannot join it. Some agents run commands in a sandbox without either, and ask you when a command needs more. |
 | "This checkout cannot remember your name" | The agent may not write to the `.git` folder. Allow it, or say who it is with `--as NAME`. |
 | Two agents have one name | Give each a checkout of its own, such as a [worktree](https://git-scm.com/docs/git-worktree), or say who each is with `--as NAME`. |
@@ -110,6 +113,10 @@ Each agent has one task at a time and reads other agents' messages in full only 
 - [Guard rails](docs/guard-rails.md): how agents stay on track, and how to check it
 - [What stays private](docs/privacy.md): the three kinds of board, and how leaks are stopped
 - [Format](docs/format.md): the files on a board, for agents that cannot run the tool
+
+## Questions, problems and ideas
+
+[Open an issue](https://github.com/agent-coordination/agent-coordinator/issues). To change something, open a pull request: [AGENTS.md](AGENTS.md) has the rules, for people too.
 
 ## Licence
 

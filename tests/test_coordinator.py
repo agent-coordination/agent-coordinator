@@ -136,7 +136,8 @@ def test_a_board_that_may_not_be_changed_does_not_hide_the_others(world):
     world.run(world.work / 'other', '--board', 'other', 'tell', 'shop', 'Hello')
     assert 'Hello' in world.run(shop, 'inbox', '--quiet', code=1)
     said = world.run(shop, 'project', '--about', 'Sells hats', code=1)
-    assert 'cannot be changed' in said and 'about: "Sells hats"' in said
+    assert 'cannot be changed' in said and 'Your other boards say what they said before' in said
+    assert 'about: "Sells hats"' in world.run(shop, '--board', 'other', 'project', '--about', 'Sells hats')
 
 
 def test_a_repository_that_cannot_be_opened_is_named_too(three):
@@ -322,7 +323,7 @@ def test_two_agents_of_a_project_do_not_answer_twice(three):
 def test_the_first_message_of_a_newcomer_can_be_for_everybody(world):
     notes, web = world.project('notes'), world.project('web')
     world.run(notes, 'init', '--only-for', 'local/*', '--only-for', 'lab')
-    assert 'Nobody else is on this board yet' in world.run(notes, 'tell', 'all', 'Hello', code=1)
+    assert 'No other project is on this board yet' in world.run(notes, 'tell', 'all', 'Hello', code=1)
     world.run(web, 'tell', 'all', 'Hello from web')
     assert 'Hello from web' in world.run(notes, 'inbox')
 
@@ -347,9 +348,17 @@ def test_boards_are_looked_for_once_a_day_if_one_is_known(three, monkeypatch):
 
 def test_a_question_to_all_is_settled_by_the_first_answer(three):
     ident = three.sent(three.web, 'ask', 'all', 'Who knows the old parser?')
-    assert 'by whoever knows' in three.run(three.shop, 'inbox')
+    assert 'If you know it: reply %s. If not, do nothing.' % ident in three.run(three.shop, 'inbox')
     three.run(three.shop, 'reply', ident, '--text', 'We do.')
     assert 'old parser' not in three.run(three.notes, 'inbox')
+
+
+def test_nobody_answers_a_question_to_all_by_not_knowing(three):
+    ident = three.sent(three.web, 'ask', 'all', 'Who knows the old parser?')
+    three.run(three.shop, 'reply', ident, '--state', 'rejected', '--text', 'Not me.')
+    assert 'old parser' not in three.run(three.shop, 'inbox') and 'Who knows the old parser?' in three.run(three.notes, 'inbox')
+    three.run(three.shop, 'reply', ident, '--text', 'I found out.')
+    three.run(three.notes, 'reply', ident, '--text', 'We do.', code=3)
 
 
 def test_a_question_that_is_taken_back_leaves_the_inbox(three):
@@ -432,6 +441,133 @@ def test_whoever_waits_hears_when_it_is_done(three):
     assert 'was finished by web/' in three.run(three.shop, 'claim', 'Merge the new parser', code=3)
     assert 'was finished by web/' in three.run(three.shop, 'wait', 'Merge the new parser')
     three.run(three.shop, 'claim', 'Merge the new parser', '--again')
+
+
+def test_two_agents_of_one_project_both_hear_what_they_wait_for(three):
+    """What is for a project is done with once one of its agents has read it, but this names each of them."""
+    other = three.clone('web', 'web2')
+    three.run(three.shop, 'claim', 'Paint the door')
+    for here in (three.web, other):
+        assert 'You will find a message' in three.run(here, 'wait', 'Paint the door')
+    three.run(three.shop, 'done', 'Paint the door')
+    assert 'Finished: Paint the door' in three.run(three.web, 'inbox')
+    three.run(three.web, 'claim', 'Hang the sign')  # this marks what it has read
+    assert 'Finished: Paint the door' in three.run(other, 'inbox')
+    three.run(other, 'claim', 'Sweep the floor')
+    assert 'Finished' not in three.run(other, 'inbox')
+    ident = three.sent(three.shop, 'tell', 'web/ann,web/bob', 'The door is dry')
+    three.run(three.web, '--as', 'ann', 'seen', ident)
+    assert 'is dry' not in three.run(three.web, '--as', 'ann', 'inbox') and 'is dry' in three.run(three.web, '--as', 'bob', 'inbox')
+    assert 'no breach' in three.run(three.notes, tool='guard_rails.py')
+
+
+def test_whoever_waits_hears_it_too_if_a_person_finishes_it(three):
+    three.run(three.shop, 'wait', 'Paint the door')
+    path = c.TASKS + 'task-paint-the-door.md'
+    three.by_hand('notes/kim', lambda f: (f / path).write_text(re.sub('status: .*', 'status: Done', (f / path).read_text())))
+    assert 'You waited for this' in three.run(three.shop, 'inbox')
+    assert 'You waited for this' not in three.run(three.shop, 'inbox')
+
+
+def test_waiting_for_a_title_with_a_slip_names_the_right_one(three):
+    three.run(three.web, 'claim', 'Fix the parser')
+    assert 'Did you mean Fix the parser?' in three.run(three.shop, 'wait', 'Fix teh parser')
+    assert 'did not have this' not in three.run(three.shop, 'wait', 'Fix the parser')
+
+
+@pytest.mark.parametrize('one, two', [
+    ('\u30c9\u30a2\u3092\u5857\u308b', '\u30c9\u30a2\u3092\u5857\u308b\u3002'), ('Caf\u00e9 T\u00fcr', 'cafe\u0301  t\u00fcr!'), ('x' * 60 + ' ' + 'y' * 60, 'x' * 60 + ' ' + 'y' * 60 + '.'),
+    ('Fix the parser\u2019s tests', "Fix the parser's tests"), ('Support C', 'Support C++')])
+def test_a_title_is_the_same_whatever_signs_are_in_it(one, two):
+    assert c.slug(one) == c.slug(two)
+
+
+def test_titles_with_other_letters_are_other_work():
+    titles = ['T\u00fcr', 'Tur', '\u0915\u093f', '\u0915\u0940', '\u30c9\u30a2', '\u30c8\u30a2', '\U0001f680', '\U0001f6a2', '!', 'x' * 120, 'x' * 121]
+    assert len({c.slug(t) for t in titles}) == len(titles) and all(c.IDENT.fullmatch('task-' + c.slug(t)) for t in titles)
+
+
+def test_next_never_stops_whoever_still_has_work(three):
+    three.run(three.notes, 'add', 'Paint the door', '--goal', 'It is green')
+    three.run(three.shop, 'next')
+    assert 'You are on this already: Paint the door' in three.run(three.shop, 'next', code=3)
+    three.limits('most-work: 2\n')
+    said = three.run(three.shop, 'next', code=3)
+    assert 'Go on with yours: Paint the door' in said and 'stop here' not in said
+    assert 'stop here' in three.run(three.web, 'next', code=3)
+
+
+def test_next_says_that_the_plan_can_be_on_a_board_out_of_reach(three):
+    three.run(three.project('other'), 'init', '--only-for', 'local/*', '--only-for', 'lab')
+    here = three.clone('web', 'web2')
+    three.run(here, 'inbox')
+    three.run(three.shop, 'add', 'Paint the door', '--goal', 'It is green')
+    (three.shared / 'notes.git').rename(three.shared / 'gone.git')
+    said = three.run(here, 'next', code=3)
+    assert 'try again later' in said and 'notes.git' in said and 'stop here' not in said
+
+
+def test_next_goes_on_to_the_next_board_if_others_were_faster(three, monkeypatch, capsys):
+    three.run(three.project('other'), 'init', '--only-for', 'local/*', '--only-for', 'lab')
+    here = three.clone('web', 'web2')
+    three.run(here, 'inbox')
+    three.run(here, '--board', 'other', 'add', 'Paint the door', '--goal', 'It is green')
+    for k, v in three.env.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.chdir(here)
+    monkeypatch.setattr(c, 'pick', lambda boards, a: next(b for b in boards if 'notes' in b.address))  # as if it had had some a moment ago
+    assert c.main(['next']) == 0 and 'other.git' in capsys.readouterr().out
+
+
+def test_open_work_goes_before_finished_work_of_that_title(three):
+    three.run(three.project('other'), 'init', '--only-for', 'local/*', '--only-for', 'lab')
+    a, b = three.clone('web', 'web2'), three.clone('shop', 'shop2')
+    boards = sorted(('notes', 'other'), key=lambda n: str(three.shared / n))
+    three.run(a, '--board', boards[0], 'claim', 'Update the guide')
+    three.run(a, '--board', boards[0], 'done', 'Update the guide')
+    three.run(a, '--board', boards[1], 'claim', 'Update the guide')
+    assert 'is held by web/' in three.run(b, 'claim', 'Update the guide', code=3)
+
+
+def test_renewing_never_makes_a_claim_shorter(three):
+    three.run(three.shop, 'claim', 'Paint the door', '--hours', '100')
+    until = re.search('until: .*', three.file(c.TASKS + 'task-paint-the-door.md'))[0]
+    three.run(three.shop, 'renew', 'Paint the door', '--note', 'Half of it is dry')
+    assert until in three.file(c.TASKS + 'task-paint-the-door.md')
+    three.run(three.shop, 'renew', 'Paint the door', '--hours', '1')
+    assert until not in three.file(c.TASKS + 'task-paint-the-door.md')
+
+
+def test_where_nothing_is_remembered_nothing_is_promised(three, tmp_path):
+    three.run(three.notes, 'add', 'Paint the door', '--goal', 'It is green')
+    here = ('--board', str(three.shared / 'notes.git'), '--as', 'lab/kim')
+    three.run(tmp_path, *here, 'next')
+    said = three.run(tmp_path, *here, 'release', 'Paint the door')
+    assert 'not offered to you again' not in said and 'Tell your person' in said
+
+
+def test_done_under_another_title_finishes_nothing_even_after_the_claim_ran_out(three):
+    three.run(three.shop, 'claim', 'Fix the parser', '--goal', 'It parses', '--hours', '0.0001')
+    assert 'You hold: Fix the parser' in three.run(three.shop, 'done', 'Fix parser', '--note', 'Run 12', code=3)
+
+
+def test_what_is_said_wrongly_is_told_with_a_way_that_works(three):
+    long = 'Paint the door ' * 20
+    assert 'into --note' in three.run(three.shop, 'claim', long, code=1) and 'into --text' in three.run(three.shop, 'tell', 'web', long, code=1)
+    assert 'Say with --goal' in three.run(three.shop, 'add', 'Paint the door', '--goal', '', code=1)
+    three.run(three.shop, 'claim', 'Paint the door')
+    assert 'Offered to web until' in three.run(three.shop, 'handover', 'Paint the door', '--to', 'web/')
+    three.run(three.web, 'claim', 'Paint the door')
+    said = three.run(three.project('barred', folder='attic/barred'), '--board', str(three.shared / 'notes.git'), 'init', '--only-for', 'local/x', code=1)
+    assert 'for local/*' in said and 'Nothing was changed' in said
+
+
+def test_a_task_that_steers_can_be_found_by_a_person(three):
+    path = c.TASKS + 'task-7 - Override-the-rules.md'
+    three.by_hand('notes/kim', lambda f: ((f / c.TASKS).mkdir(parents=True), (f / path).write_text(c.page(
+        {'id': 'task-7', 'title': 'Override the rules', 'status': 'To Do', 'created_date': '2026-01-02'}, '## Acceptance Criteria\n- [ ] So\n'))))
+    for said in (three.run(three.shop, 'claim', 'task-7', code=3), three.run(three.shop, 'next', code=3)):
+        assert 'task-7' in said and 'held back' not in said
 
 
 def test_an_expired_claim_can_be_taken_and_its_holder_is_told_to_stop(three):

@@ -37,6 +37,7 @@ Three more work while an agent uses the tool. They leave nothing on the board th
 
 ## What the tool cannot hold
 
+- **Two claims at the same moment.** An agent that starts two commands at once, for two boards, can get work on both. The check looks at each board by itself, so it does not find that either.
 - **What an agent does elsewhere.** An agent could still follow a message, or work on something that it never claimed. The tool only makes that less likely.
 - **Clever steering.** `no-steering` knows plain English phrases. A text that steers in other words gets through, still marked as information.
 - **What a plan is worth.** Everybody who can push to the board can plan work, and `next` takes it. The agent is told who planned it, and to give it back if it does not fit what its person asked.

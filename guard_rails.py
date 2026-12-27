@@ -26,7 +26,7 @@ KNOWN = re.compile(r'README\.md|%s|seen/[^/]+\.yaml|(?:%s)[^/]+\.md' % (
 MOVED = re.compile(r'(?:%s|%s)([^/]+)' % (c.COMPLETED, c.ARCHIVED), re.S)
 EARLY = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)
 LATE = datetime.timedelta(minutes=5)  # so far apart may two clocks be
-SENT = ('Finished: ', 'Given back, not finished: ', 'Offered to you: ')  # how the tool begins the title of news about a task
+SENT = tuple(s + ': ' for s in c.NEWS)  # how the tool begins the title of news about a task
 
 
 class State(c.Board):
@@ -90,7 +90,7 @@ def breaches(before, after, author, at):
         """Whether these new texts are such that anybody could write them."""
         if c.sways(now, *new):
             breach('no-steering', 'wrote %s, which tries to steer others', where)
-        if c.refused(now, *new) is not None:
+        if c.refused(now, *new):
             breach('no-secrets', 'wrote %s, which holds something that must not be on a board', where)
 
     for path in c.SETTINGS if before else ():
@@ -107,6 +107,11 @@ def breaches(before, after, author, at):
     renamed = {name: names[w['id']] for name, w in now.work.items() if name not in was.work and names.get(w['id'], name) not in now.work}
     for name in sorted({*was.work, *now.work}):
         b, a = was.work.get(renamed.get(name, name)), now.work.get(name)
+        unknown = False
+        if a and b and b['state'] == 'unreadable' and a['state'] != 'unreadable':  # it was not understood, or two had one title
+            b = c.work_in(a['path'], before[a['path']], was.limit('longest-claim-hours')) if a['path'] in before else None
+            if b and b['state'] == 'unreadable':
+                b, unknown = None, True  # nobody can tell who held or planned it, and somebody has to mend it
         if a == b or a and b and a['state'] != 'unreadable' and a['path'] == b['path'] and before.get(a['path']) == after.get(a['path']):
             continue  # also if a new limit makes something else of the same file
         # The files name other work by its id.  A new title there is no change here.
@@ -128,21 +133,25 @@ def breaches(before, after, author, at):
         same = b is not None and name not in renamed and waits[0] == waits[1] and all(a.get(k) == b.get(k) for k in (
             'state', 'agent', 'until', 'goal', 'note', 'text'))
         taken = a['state'] == 'held' and not (b is not None and b['state'] == 'held' and b['agent'] == a['agent'])
-        if taken and a['agent'] not in me:
+        if taken and a['agent'] not in me and not unknown:
             breach('own-choice', 'gave %s to %s, who did not take it', name, a['agent'])
         if live(b) and not own and not same and not (b['state'] == 'offered' and b['agent'] in (author, project)):
             breach('no-taking', 'changed %s, which %s holds', name, b['agent'])
-        if a['state'] == 'done' and not own and (b or {}).get('state') != 'done' and (a.get('goal') or b and b['state'] in ('held', 'offered')):
-            breach('no-taking', 'finished %s without holding it', name)
+        if a['state'] == 'done' and not own and (b or {}).get('state') != 'done' and not unknown:
+            if a.get('goal') or b and b['state'] in ('held', 'offered'):
+                breach('no-taking', 'finished %s without holding it', name)
+            elif a['agent'] not in ('', *me):
+                breach('own-name', 'finished %s in the name of %s', name, a['agent'])
         if b is not None and b.get('goal') and a.get('goal') != b['goal'] and (
                 live(b) or a['state'] in ('held', 'done') and b['state'] != 'done'):
             breach('fixed-goal', 'changed the goal of %s, which somebody works towards', name)
-        for planner in sorted({a[k] for k in ('planned-by', 'goal-by') if a[k] not in ('', *me, (b or {}).get(k))}):
+        for planner in sorted({a[k] for k in ('planned-by', 'goal-by') if a[k] not in ('', *me, (b or {}).get(k)) and not unknown}):
             breach('own-name', 'planned %s in the name of %s', name, planner)
         if a['state'] == 'done' and a.get('goal') and not a.get('note'):
             breach('shown-result', 'finished %s without saying what shows it', name)
         if a['state'] == 'held':
-            if taken and c.missing(now, a) and (b or {}).get('state') != 'done':
+            before_it = {**a, 'after': [*a['after'], *(now.ids.get(i.lower(), i) for i in waits[0] or ())]}  # also what this step left out
+            if taken and c.missing(now, before_it) and (b or {}).get('state') != 'done':
                 breach('in-order', 'took %s before what it waits for', name)
             if (taken or not live(b)) and sum(live(w) and w['state'] == 'held' and w['agent'] == a['agent'] for w in now.work.values()) > (
                     now.limit('most-work')):  # also if it renews a claim that had run out
@@ -160,7 +169,7 @@ def breaches(before, after, author, at):
             new = [t for t in [*c.told(p), p.get('repository'), p.get('title')] if t and t not in (
                 name, *c.told(old), old.get('repository'), old.get('title'))]
             proper(path, new)
-            if new and not now.only_for and p.get('public') != 'yes' and not agreed(p, at):
+            if any(t not in before_that for t in new) and not now.only_for and p.get('public') != 'yes' and not agreed(p, at):
                 breach('no-leaks', 'wrote about %s, which is not known to be public', name)
         if folder != c.MESSAGES:
             continue
@@ -232,11 +241,11 @@ def usable(files):
         return False
 
 
-def first_there(history, runs):
-    """{words: when they first stood in a row on the board}, for these."""
+def first_there(history, runs, mine=None):
+    """{words: when somebody else than the project `mine` first wrote them in a row on the board}, for these."""
     out: dict = {}
-    for _, _, at, changes, _ in history if runs else ():
-        for path, text in changes.items():
+    for _, author, at, changes, _ in history if runs else ():
+        for path, text in changes.items() if c.project_of(author) != mine else ():
             for t in c.texts_in(path, text) if text is not None else ():
                 for n in {len(run) for run in runs}:
                     out.update((run, at) for run in runs.intersection(c.in_a_row(t, n)) if run not in out)
@@ -315,7 +324,9 @@ def steps(here, place, folder):
         git('fetch', '-q', '--no-tags', '--', place[0], '+refs/heads/%s:refs/heads/board' % place[1], env=here.login)
     except c.Failed as e:
         raise c.Failed('The board at %s cannot be read: %s' % (c.shown(place), e))
-    log = git('log', '--first-parent', '--reverse', '--format=%H%x09%T%x09%P%x09%at%x09%an', 'board').decode('utf-8', 'replace')
+    # The time is that of the committer.  Whoever was too late for a push puts a commit on top of the others once more, and it keeps the
+    # time at which it was first written.
+    log = git('log', '--first-parent', '--reverse', '--no-show-signature', '--format=%H%x09%T%x09%P%x09%ct%x09%an', 'board').decode('utf-8', 'replace')
     rows: list = [row.split('\t', 4) for row in log.strip('\n').split('\n')]
     trees = [EMPTY, *(row[1] for row in rows)]
     # What changed from each tree to the next: a line with the two, and then for each file what changed and its name.

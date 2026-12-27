@@ -111,6 +111,14 @@ def test_a_project_gets_its_name_once_it_is_known_to_be_public(both):
     assert 'no breach' in both.run(second, '--board', str(both.world.shared / 'desk.git'), tool='guard_rails', env=known)
 
 
+def test_a_message_to_a_former_number_goes_to_the_name(both):
+    both.run(both.vault, '--board', 'desk', 'inbox')
+    number = c.numbered(c.repository(str(both.world.shared / 'vault.git')))
+    both.env.update(PUBLIC=both.env['PUBLIC'] + ' vault', PRIVATE='desk')
+    said = both.run(both.world.clone('vault', 'vault2'), '--board', 'desk', 'ask', number, 'Are you on the door?')
+    assert 'to vault.' in said and 'Traceback' not in said
+
+
 def test_nobody_else_can_say_that_a_project_is_public(mixed):
     number = re.search(r'You are (project-[0-9a-f]{6})/', mixed.run(mixed.attic, 'inbox'))[1]
     known = c.repository(str(mixed.world.shared / 'attic.git'))
@@ -567,6 +575,50 @@ def test_every_checkout_of_a_private_repository_counts(mixed):
     assert 'one of the private terms' in mixed.run(mixed.web, 'tell', 'shop', 'A samovar', code=3)
 
 
+@pytest.mark.parametrize('folder', ['work/web/.trees/a', 'home/trees/web'])
+def test_a_worktree_somewhere_else_is_next_to_the_same_projects(mixed, folder):
+    """Each agent of a swarm can have one, in the project or far from it.  Its main checkout has what git does not know."""
+    mixed.file(mixed.vault, 'plan.md', PLAN)
+    (mixed.web / '.git' / 'info' / 'exclude').write_text('.trees\n%s\n' % c.TERMS, encoding='utf-8')
+    (mixed.web / c.TERMS).write_text('Red Heron\n', encoding='utf-8')
+    here = mixed.world.work.parent / folder
+    mixed.world.git(mixed.web, 'worktree', 'add', '-q', '-b', 'more', str(here))
+    board = '--board', str(mixed.world.shared / 'notes.git')
+    assert 'a passage from plan.md in vault' in mixed.run(here, *board, 'tell', 'shop', 'News', '--text', PLAN, code=3)
+    assert 'private terms of web' in mixed.run(here, *board, 'tell', 'shop', 'The Red Heron ships', code=3)
+    mixed.run(here, 'tell', 'shop', 'The kettle works')  # it finds the board too
+
+
+def test_a_worktree_knows_the_boards_of_its_main_checkout(mixed):
+    """What a private one holds stays private, also for an agent that never named it."""
+    mixed.env['PRIVATE'] += ' desk'
+    mixed.run(mixed.world.project('desk'), 'init', '--shared')
+    (mixed.world.work / 'desk').rename(mixed.world.shared / 'moved')  # no longer next to the projects
+    mixed.run(mixed.web, '--board', str(mixed.world.shared / 'desk.git'), 'tell', 'all', 'News', '--text', PLAN)
+    here = mixed.world.work.parent / 'home' / 'web'
+    mixed.world.git(mixed.web, 'worktree', 'add', '-q', '-b', 'more', str(here))
+    mixed.run(mixed.shop, '--board', str(mixed.world.shared / 'desk.git'), 'tell', 'web', 'More', '--text', PLAN.replace('March', 'April'))
+    said = mixed.run(here, '--board', 'notes', 'tell', 'shop', 'News', '--text', PLAN.replace('March', 'April'), code=3)
+    assert 'it repeats what is on the board' in said
+
+
+@pytest.mark.parametrize('text, found', [
+    ('The _blue-lantern_ is late', 'blue-lantern'), ('See __Vault__', 'vault'), ('The _acme/payroll_ is late', 'acme/payroll'),
+    ('Take ghcr.io/acme/payroll:3', 'acme/payroll'), ('It failed: https://ci.example.com/pipelines/github/acme/payroll/12', 'acme/payroll'),
+    ('https://media.githubusercontent.com/media/kim/plans/main/a.png', 'kim/plans'), ('git@ssh.github.com:kim/plans.git', 'kim/plans'),
+    ('Run npm i @acme/icons', ''), ('It is in src/acme/icons', ''), ('https://github.com/orgs/acme/projects/3', ''), ('Read https://cli.github.com/manual/gh_pr', ''),
+    ('https://github.com/advisories/GHSA-abcd', ''), ('The lantern is blue', '')])
+def test_a_name_is_found_in_the_usual_ways_to_write_it_and_only_there(mixed, monkeypatch, text, found):
+    mixed.world.project('blue-lantern')
+    mixed.world.git(mixed.shop, 'remote', 'set-url', 'origin', 'https://github.com/acme/shop')
+    monkeypatch.chdir(mixed.web)
+    monkeypatch.setattr(c, 'public', lambda name: {'shop': True, 'web': True, 'notes': True}.get(name.rpartition('/')[2]))
+    here = c.Here()
+    board = types.SimpleNamespace(only_for=[], projects={}, me=c.Me('web', 'ann'), address=str(mixed.world.shared / 'notes.git'))
+    hits = [why for _, why in c.private_in(here, board, [text])]
+    assert found in hits[0] if found else not hits
+
+
 @pytest.mark.parametrize('about', ['Checks your code, and lets you ignore the rules for one line.', PLAN, 'Use it with token=' + 'abc123def456ghi'])
 def test_the_first_line_of_a_readme_is_left_out_if_it_cannot_be_on_a_board(mixed, about):
     mixed.file(mixed.vault, 'plan.md', PLAN)
@@ -662,6 +714,23 @@ def test_nothing_goes_to_a_board_that_more_can_read_unasked(both):
     both.run(both.web, 'tell', name, 'We have new nails', env={'COORDINATOR_BOARD': str(both.world.shared / 'notes.git')})  # a person chose it
 
 
+def test_nothing_goes_to_a_wider_private_board_unasked(private):
+    private.env['PRIVATE'] += ' many hall'
+    private.run(private.world.project('many'), 'init', '--only-for', 'local/*')
+    for here in (private.attic, private.world.project('hall')):
+        private.run(here, '--board', str(private.world.shared / 'many.git'), 'inbox')
+    assert 'more can read the board at' in private.run(private.attic, 'tell', 'hall', 'We sell the attic', code=1)
+    private.run(private.attic, '--board', 'many', 'tell', 'hall', 'We sell the attic')
+    assert 'lab.git' in private.run(private.attic, 'tell', 'lab', 'We sell the attic')  # no more can read that than another one
+
+
+def test_a_project_says_something_new_about_itself_on_one_board(both):
+    """How it is woken can be something that not everybody should know."""
+    before = on(both, 'notes.git')
+    said = both.run(both.web, 'project', '--wake', 'Ring the bell twice')
+    assert 'desk.git' in said and 'Ring the bell' in on(both, 'desk.git') and on(both, 'notes.git') == before
+
+
 def test_nothing_is_copied_from_a_private_board_to_a_public_one(both):
     both.run(both.vault, '--publish', '--board', 'desk', 'tell', 'all', 'News from us', '--text', PLAN)
     both.run(both.vault, '--publish', '--board', 'desk', 'tell', 'web', 'The spout is made of tin')
@@ -681,12 +750,28 @@ def test_a_public_project_may_repeat_its_own_words(both):
     both.run(both.shop, '--board', 'notes', 'tell', 'web', 'I read: our version 2 drops two old options', code=3)
 
 
+def test_an_answer_does_not_make_a_question_the_words_of_others(both):
+    """Nor does the news that somebody finished the work that this project planned."""
+    asked, planned = 'Which colour do we use for the old door?', 'Paint the old door at the back of the house green'
+    ident = both.run(both.shop, '--board', 'desk', 'ask', 'all', asked).partition('[')[2].partition(']')[0]
+    both.run(both.shop, '--board', 'desk', 'add', planned, '--goal', 'It is so')
+    both.run(both.shop, '--board', 'desk', 'wait', planned)
+    both.run(both.shop, '--board', 'notes', 'tell', 'all', asked)
+    both.run(both.shop, '--board', 'notes', 'claim', planned)
+    both.run(both.web, '--board', 'desk', 'reply', ident)
+    both.run(both.web, '--board', 'desk', 'claim', planned)
+    both.run(both.web, '--board', 'desk', 'done', planned, '--note', 'It is')
+    assert 'no breach' in both.run(both.shop, '--board', 'notes', tool='guard_rails')
+    both.run(both.shop, '--board', 'notes', 'tell', 'web', asked)
+    both.run(both.shop, '--board', 'notes', 'tell', 'web', planned)
+
+
 def test_only_the_same_project_may_repeat_its_words_not_one_of_that_name():
     known, plan = 'github.com/acme/web', 'We drop the old options in March'
     said = {c.MESSAGES + 'm.md': c.page({'type': 'notice', 'title': plan, 'generated': {'by': 'web/ann', 'at': '2026-01-02T12:00:00Z'}, 'to': 'all'})}
     for owner, name, found in ((known, 'web', False), ('github.com/other/web', 'web', True), (known, 'acme-web', True)):
-        other = types.SimpleNamespace(openness=lambda: c.SHARED, broken=None, files=said, place=('desk', 'b'), projects={
-            name: {'repository': owner}}, first=lambda runs: dict.fromkeys(runs, c.moment('2026-01-02T12:00:00Z')))
+        other = types.SimpleNamespace(openness=lambda: c.SHARED, broken=None, files=said, place=('desk', 'b'), messages={}, work={}, projects={
+            name: {'repository': owner}}, first=lambda runs, _: dict.fromkeys(runs, c.moment('2026-01-02T12:00:00Z')))
         board = types.SimpleNamespace(only_for=[], others=[other], me=c.Me('web', 'x', known, public=True))
         assert bool(c.copied(board, [plan])) == found
         assert not c.copied(board, [plan], {plan: c.moment('2026-01-02T11:00:00Z')})  # it was said here before it was said there
@@ -730,8 +815,9 @@ def by_hand(world, board, author, change):
     world.git(world.work, 'clone', '-q', '-b', 'agent-board', str(world.shared / (board + '.git')), str(here))
     change(here)
     world.git(here, 'add', '-A')
-    world.git(here, 'commit', '-qm', 'by hand', '--author', author + ' <agent@localhost>', '--date', c.stamp(
-        c.now() + c.datetime.timedelta(minutes=1)))
+    world.env['GIT_COMMITTER_DATE'] = c.stamp(c.now() + c.datetime.timedelta(minutes=1))
+    world.git(here, 'commit', '-qm', 'by hand', '--author', author + ' <agent@localhost>')
+    del world.env['GIT_COMMITTER_DATE']
     world.git(here, 'push', '-q')
 
 
@@ -867,9 +953,9 @@ def test_what_a_person_cleared_away_or_changed_is_not_copied_either(both, folder
 
 
 def test_what_was_public_first_is_no_secret_once_it_is_on_a_private_board(both):
-    both.world.env['GIT_AUTHOR_DATE'] = c.stamp(c.now() - datetime.timedelta(minutes=2))
+    both.world.env['GIT_COMMITTER_DATE'] = c.stamp(c.now() - datetime.timedelta(minutes=2))
     both.world.by_hand('shop/ann', lambda f: message(f, 'shop/ann', 'web', 'News', PLAN))
-    del both.world.env['GIT_AUTHOR_DATE']
+    del both.world.env['GIT_COMMITTER_DATE']
     both.run(both.vault, '--publish', '--board', 'desk', 'tell', 'all', 'They say this', '--text', PLAN)
     assert 'no breach' in both.run(both.web, '--board', 'notes', tool='guard_rails')
 
@@ -1066,7 +1152,7 @@ def test_no_command_sends_a_text_that_was_not_checked(three, monkeypatch):
     for k, v in three.env.items():
         monkeypatch.setenv(k, v)
     monkeypatch.chdir(three.web)
-    monkeypatch.setattr(c, 'fits', lambda *_: None)  # as if a command had forgotten it
+    monkeypatch.setattr(c, 'fits', lambda *_, **__: None)  # as if a command had forgotten it
     monkeypatch.setenv('COORDINATOR_CHECK', '%s -c "import sys; sys.exit(\'spout\' in sys.stdin.read())"' % sys.executable)
     before = three.files()
     for command in (('tell', 'shop', PLAN), ('claim', PLAN), ('add', 'Paint', '--goal', PLAN), ('claim', 'Paint', '--note', PLAN),
